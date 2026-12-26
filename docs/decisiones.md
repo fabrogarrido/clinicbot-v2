@@ -30,7 +30,7 @@ Un día libre tiene 30 turnos y una lista de WhatsApp admite 10 filas. Al princi
 
 ## La advertencia de emergencia aparece cuando corresponde
 
-El menú ofrece el botón «Tengo urgencia», sin una advertencia en cada saludo. El texto con el 107 y el 911 aparece al tocarlo, al escribir un síntoma de alarma o al enviar un audio, una imagen o un documento.
+El menú ofrece el botón «Tengo urgencia», sin una advertencia en cada saludo. El texto con el 107 y el 911 aparece al tocarlo, al escribir un síntoma de alarma o al enviar un audio. El bot no puede ver fotos ni documentos: lo dice, y revisa el texto que los acompaña.
 
 ## Problemas de n8n que conviene conocer
 

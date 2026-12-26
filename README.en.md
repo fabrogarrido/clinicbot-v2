@@ -65,7 +65,7 @@ npm test
 
 You do not need n8n, WhatsApp or a database installed.
 
-- **45 simulated conversations:** a small interpreter follows the main workflow's real connections and runs the code in its nodes, along with SF1's availability calculation. It also checks WhatsApp's limits. Responses from external services, SF2 and SF3 are simulated.
+- **46 simulated conversations:** a small interpreter follows the main workflow's real connections and runs the code in its nodes, along with SF1's availability calculation. It also checks WhatsApp's limits. Responses from external services, SF2 and SF3 are simulated.
 - **7 database tests:** they run the schema and the SF2 and SF3 queries on an in-memory PostgreSQL.
 
 The simulations do not cover 14 of the 113 nodes: those behind the `/reset` test command and two input checks.

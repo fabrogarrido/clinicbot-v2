@@ -65,7 +65,7 @@ npm test
 
 No hacen falta n8n, WhatsApp ni una base instalada.
 
-- **45 conversaciones simuladas:** un pequeño intérprete recorre las conexiones reales del flujo principal y ejecuta el código de sus nodos y el cálculo de horarios de SF1. También valida los límites de WhatsApp. Las respuestas de los servicios externos, SF2 y SF3 se simulan.
+- **46 conversaciones simuladas:** un pequeño intérprete recorre las conexiones reales del flujo principal y ejecuta el código de sus nodos y el cálculo de horarios de SF1. También valida los límites de WhatsApp. Las respuestas de los servicios externos, SF2 y SF3 se simulan.
 - **7 pruebas de base de datos:** ejecutan el esquema y las consultas de SF2 y SF3 en un PostgreSQL en memoria.
 
 Las simulaciones no recorren 14 de los 113 nodos: los del comando de prueba `/reset` y dos validaciones de entrada.
