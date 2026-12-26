@@ -1,10 +1,10 @@
 # ClinicBot
 
+**Español** | [English](README.en.md)
+
 Asistente de WhatsApp que gestiona los turnos de un consultorio de cardiología: los pacientes sacan, cambian y cancelan turnos con botones, y la agenda queda en Google Calendar.
 
 Está hecho con **n8n** autoalojado, **WhatsApp Cloud API**, **PostgreSQL** y **Google Calendar**. No usa ningún modelo de lenguaje.
-
-> *WhatsApp assistant for a cardiology practice. Patients book, move and cancel appointments through buttons, with no LLM involved. Built on self-hosted n8n, WhatsApp Cloud API, PostgreSQL and Google Calendar. Double bookings are prevented by a database constraint, and the workflows are covered by automated conversation tests.*
 
 **Estado:** versión de prueba, sin pacientes reales. Los datos de este repositorio son ficticios.
 
