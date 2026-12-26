@@ -1,0 +1,191 @@
+{
+  "name": "ClinicBot - SF1 Consultar Disponibilidad",
+  "nodes": [
+    {
+      "id": "n1",
+      "name": "Trigger: Consultar Disponibilidad",
+      "notes": "Input esperado: { profesional_id, fecha_desde, fecha_hasta, es_urgencia, modo: 'dias'|'horas' }. En modo 'horas', fecha_desde/fecha_hasta deben cubrir el dia completo (00:00 a 23:59) para que la consulta de Google Calendar traiga los busy slots del dia entero, no un rango vacio. Opcionales en modo 'horas': con_franjas (true) y franja (indice devuelto en franjas).",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        -440,
+        300
+      ],
+      "parameters": {
+        "inputSource": "passthrough"
+      }
+    },
+    {
+      "id": "n2",
+      "name": "Buscar Profesional",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        -180,
+        300
+      ],
+      "parameters": {
+        "resource": "database",
+        "operation": "executeQuery",
+        "query": "SELECT id, google_calendar_id, duracion_turno_min FROM profesionales WHERE id = $1 AND activo = true",
+        "options": {
+          "queryReplacement": "={{ $json.profesional_id }}"
+        }
+      },
+      "credentials": {
+        "postgres": {
+          "name": "Postgres account"
+        }
+      }
+    },
+    {
+      "id": "n3",
+      "name": "¿Calendar Configurado?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        80,
+        300
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "cond1",
+              "leftValue": "={{ $json.google_calendar_id }}",
+              "rightValue": "PENDIENTE_GOOGLE_CALENDAR_ID",
+              "operator": {
+                "type": "string",
+                "operation": "notEquals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "n4",
+      "name": "Error: Calendar No Configurado",
+      "notes": "Configurar el nodo Execute Workflow que llama a este subflujo con 'On Error: Continue Using Error Output' para que el flujo padre pueda capturar este error como fallback (Fase 4).",
+      "type": "n8n-nodes-base.stopAndError",
+      "typeVersion": 1,
+      "position": [
+        360,
+        460
+      ],
+      "parameters": {
+        "errorType": "errorMessage",
+        "errorMessage": "=El profesional {{ $json.id }} todavía no tiene un google_calendar_id real configurado (valor centinela PENDIENTE_GOOGLE_CALENDAR_ID)."
+      }
+    },
+    {
+      "id": "n5",
+      "name": "Consultar Busy Slots",
+      "type": "n8n-nodes-base.googleCalendar",
+      "typeVersion": 1.3,
+      "alwaysOutputData": true,
+      "position": [
+        360,
+        180
+      ],
+      "parameters": {
+        "resource": "calendar",
+        "operation": "availability",
+        "calendar": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $json.google_calendar_id }}"
+        },
+        "timeMin": "={{ $('Trigger: Consultar Disponibilidad').first().json.fecha_desde }}",
+        "timeMax": "={{ $('Trigger: Consultar Disponibilidad').first().json.fecha_hasta }}",
+        "options": {
+          "outputFormat": "bookedSlots"
+        }
+      },
+      "credentials": {
+        "googleCalendarOAuth2Api": {
+          "name": "Google Calendar account"
+        }
+      }
+    },
+    {
+      "id": "n6",
+      "name": "Calcular Horarios Disponibles",
+      "notes": "Modos 'dias' y 'horas'. Ver docs/subflujos.md.",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        620,
+        180
+      ],
+      "parameters": {
+        "language": "javaScript",
+        "jsCode": "// Horario de atención de ejemplo: lunes a viernes 09:00-19:00.\nconst HORARIO_DESDE = '09:00';\nconst HORARIO_HASTA = '19:00';\n// WhatsApp List Message permite hasta 10 filas. Se reserva 1 fila para\n// \"Ver más fechas\" / \"Ver otros días\" en el flujo principal, así que acá se\n// entregan hasta 9 días/horarios reales como máximo.\nconst MAX_FILAS = 9;\n\nconst profesional = $('Buscar Profesional').first().json;\nconst inputTrigger = $('Trigger: Consultar Disponibilidad').first().json;\nconst duracionMin = profesional.duracion_turno_min;\nconst esUrgencia = inputTrigger.es_urgencia === true;\nconst modo = inputTrigger.modo === 'horas' ? 'horas' : 'dias';\n\n// alwaysOutputData en 'Consultar Busy Slots' puede entregar un item placeholder\n// vacío (sin start/end) cuando no hay ningún evento ocupado en el rango. Se filtra\n// explícitamente en vez de confiar en que DateTime.fromISO(undefined) compare \"bien\".\nconst busySlots = items\n  .filter(item => item.json && item.json.start && item.json.end)\n  .map(item => ({\n    start: DateTime.fromISO(item.json.start),\n    end: DateTime.fromISO(item.json.end),\n  }));\n\nconst fechaDesde = DateTime.fromISO(inputTrigger.fecha_desde);\nconst fechaHasta = DateTime.fromISO(inputTrigger.fecha_hasta);\n\nconst [hDesde, mDesde] = HORARIO_DESDE.split(':').map(Number);\nconst [hHasta, mHasta] = HORARIO_HASTA.split(':').map(Number);\n\n// Urgente: solo dentro de las próximas 24 horas. Programado: a partir de las 24 horas.\nconst limite24h = DateTime.now().plus({ hours: 24 });\nlet ventanaUrgente = esUrgencia;\nconst enVentana = inicio => (ventanaUrgente ? inicio <= limite24h : inicio >= limite24h);\n\n// Todos los huecos libres de un día puntual (sin tope acá: el modo 'dias'\n// necesita el conteo real y el primer horario para la descripción de cada\n// fila, el tope de filas se aplica después, por separado, en cada modo).\nfunction slotsLibresDelDia(dia) {\n  const slots = [];\n  let slotInicio = dia.set({ hour: hDesde, minute: mDesde, second: 0, millisecond: 0 });\n  const finJornada = dia.set({ hour: hHasta, minute: mHasta, second: 0, millisecond: 0 });\n\n  while (slotInicio.plus({ minutes: duracionMin }) <= finJornada) {\n    const slotFin = slotInicio.plus({ minutes: duracionMin });\n    const solapa = busySlots.some(b => slotInicio < b.end && slotFin > b.start);\n    const esPasado = slotInicio < DateTime.now();\n    if (!solapa && !esPasado && enVentana(slotInicio)) {\n      slots.push({ inicio: slotInicio.toISO(), fin: slotFin.toISO() });\n    }\n    slotInicio = slotFin;\n  }\n  return slots;\n}\n\n// Luxon: weekday 1=lunes ... 7=domingo. El código anterior no saltaba findes\n// pese al comentario \"lunes a viernes\" — invisible con el tope viejo de 3\n// propuestas sobre un rango corto, pero se vuelve visible en cuanto un día\n// sin atención aparezca directo en la lista de días del picker nuevo.\nfunction esDiaHabil(dia) {\n  return dia.weekday >= 1 && dia.weekday <= 5;\n}\n\nif (modo === 'horas') {\n  // En este modo fecha_desde representa el día puntual elegido; fecha_hasta\n  // se ignora (el caller puede mandarla igual a fecha_desde, no se usa acá).\n  let propuestas = slotsLibresDelDia(fechaDesde.startOf('day'));\n  if (esUrgencia) {\n    propuestas.sort((a, b) => new Date(a.inicio) - new Date(b.inicio));\n  }\n  // Franjas: cada una cubre MAX_FILAS turnos consecutivos (con turnos de 20 min,\n  // tres horas), así ninguna supera las filas de una lista de WhatsApp.\n  // - input.franja (indice 0..n): devuelve solo los horarios de esa franja.\n  // - input.con_franjas === true y más de MAX_FILAS libres: devuelve las franjas\n  //   con lugar y propuestas vacío; el flujo principal muestra primero la franja.\n  // - sin esos campos: mismo comportamiento que antes.\n  const inicioJornada = fechaDesde.startOf('day').set({ hour: hDesde, minute: mDesde });\n  const finJornada = fechaDesde.startOf('day').set({ hour: hHasta, minute: mHasta });\n  const largoFranja = MAX_FILAS * duracionMin;\n  const indiceDe = p => Math.floor(DateTime.fromISO(p.inicio).diff(inicioJornada, 'minutes').minutes / largoFranja);\n  const fecha = inicioJornada.toISODate();\n  const tieneFranja = inputTrigger.franja !== undefined && inputTrigger.franja !== null && inputTrigger.franja !== '';\n  const franja = tieneFranja ? Number(inputTrigger.franja) : null;\n  let franjas = [];\n\n  if (tieneFranja) {\n    if (!Number.isInteger(franja) || franja < 0) throw new Error('SF1: franja inválida');\n    propuestas = propuestas.filter(p => indiceDe(p) === franja);\n  } else if (inputTrigger.con_franjas === true && propuestas.length > MAX_FILAS) {\n    const cuenta = {};\n    for (const p of propuestas) cuenta[indiceDe(p)] = (cuenta[indiceDe(p)] || 0) + 1;\n    franjas = Object.keys(cuenta).map(Number).sort((a, b) => a - b).map(i => {\n      const desde = inicioJornada.plus({ minutes: i * largoFranja });\n      const hasta = DateTime.min(desde.plus({ minutes: largoFranja }), finJornada);\n      return { franja: i, fecha, desde: desde.toISO(), hasta: hasta.toISO(), cantidad_libres: cuenta[i] };\n    });\n    propuestas = [];\n  }\n  propuestas = propuestas.slice(0, MAX_FILAS);\n  return [{ json: { profesional_id: profesional.id, es_urgencia: esUrgencia, fecha, franja, franjas, propuestas } }];\n}\n\n// modo 'dias': agrupa por día calendario. Devuelve cantidad de huecos libres y\n// el horario del primero (ya lo calculamos igual para el conteo, es gratis\n// exponerlo) — el picker de días lo usa para mostrar \"Desde las HH:MMhs\" en\n// vez de un número de horarios que no ayuda a decidir. No expone el resto de\n// las horas todavía (eso lo resuelve una llamada posterior en modo 'horas'\n// para el día puntual que el paciente elija de esta lista).\nfunction buscarDias() {\n  const dias = [];\n  let cursor = fechaDesde.startOf('day');\n  const limite = fechaHasta.startOf('day');\n  while (cursor <= limite && dias.length < MAX_FILAS) {\n    if (esDiaHabil(cursor)) {\n      const slots = slotsLibresDelDia(cursor);\n      if (slots.length > 0) dias.push({ fecha: cursor.toISODate(), cantidad_libres: slots.length, primer_horario: slots[0].inicio });\n    }\n    cursor = cursor.plus({ days: 1 });\n  }\n  return dias;\n}\n\nlet dias = buscarDias();\n// Urgente sin lugar en 24 horas (por ejemplo, un viernes a la noche): se devuelven los días\n// siguientes como turno programado y se avisa por qué. 'cerrado': el consultorio no abre en\n// esas 24 horas; 'completo': abre, pero no queda lugar.\nlet sin24h = null;\nif (esUrgencia && dias.length === 0) {\n  const ahora = DateTime.now().setZone('America/Argentina/Buenos_Aires');\n  const abre = [0, 1].some(d => {\n    const dia = ahora.plus({ days: d }).startOf('day');\n    const desde = dia.set({ hour: hDesde, minute: mDesde });\n    const ultimo = dia.set({ hour: hHasta, minute: mHasta }).minus({ minutes: duracionMin });\n    return esDiaHabil(dia) && ultimo >= ahora && desde <= limite24h;\n  });\n  sin24h = abre ? 'completo' : 'cerrado';\n  ventanaUrgente = false;\n  dias = buscarDias();\n}\n\nreturn [{ json: { profesional_id: profesional.id, es_urgencia: esUrgencia && !sin24h, sin_24h: sin24h, dias } }];\n"
+      }
+    }
+  ],
+  "connections": {
+    "Trigger: Consultar Disponibilidad": {
+      "main": [
+        [
+          {
+            "node": "Buscar Profesional",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Buscar Profesional": {
+      "main": [
+        [
+          {
+            "node": "¿Calendar Configurado?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "¿Calendar Configurado?": {
+      "main": [
+        [
+          {
+            "node": "Consultar Busy Slots",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Error: Calendar No Configurado",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Consultar Busy Slots": {
+      "main": [
+        [
+          {
+            "node": "Calcular Horarios Disponibles",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  }
+}

@@ -1,0 +1,4447 @@
+{
+  "name": "ClinicBot - Flujo Principal",
+  "nodes": [
+    {
+      "id": "n1",
+      "name": "01 · Trigger — WhatsApp Entrante",
+      "type": "n8n-nodes-base.whatsAppTrigger",
+      "typeVersion": 1,
+      "position": [
+        -2080,
+        300
+      ],
+      "parameters": {
+        "updates": [
+          "messages"
+        ],
+        "options": {}
+      },
+      "credentials": {
+        "whatsAppTriggerApi": {
+          "name": "WhatsApp OAuth account"
+        }
+      }
+    },
+    {
+      "id": "n2",
+      "name": "02 · Filtro — Mensaje Válido",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        -1840,
+        300
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "c1",
+              "leftValue": "={{ $json.messages[0].from }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "exists",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "n3",
+      "name": "03 · End — Nada que Responder",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [
+        -1840,
+        500
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "n4",
+      "name": "04 · Extracción — Teléfono y Mensaje",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        -1120,
+        260
+      ],
+      "parameters": {
+        "mode": "manual",
+        "assignments": {
+          "assignments": [
+            {
+              "id": "a0",
+              "name": "telefono",
+              "value": "={{ $json.contacts?.[0]?.wa_id || null }}",
+              "type": "string"
+            },
+            {
+              "id": "a1",
+              "name": "mensaje",
+              "value": "={{ $json.messages[0].text?.body ?? '[Mensaje no textual]' }}",
+              "type": "string"
+            },
+            {
+              "id": "a2",
+              "name": "telefono_envio",
+              "value": "={{ $json.contacts?.[0]?.wa_id ? $json.contacts[0].wa_id.replace(/^549(\\d+)$/, '54$1') : null }}",
+              "type": "string"
+            },
+            {
+              "id": "a3",
+              "name": "bsuid",
+              "value": "={{ $json.contacts?.[0]?.user_id || null }}",
+              "type": "string"
+            },
+            {
+              "id": "a10",
+              "name": "es_interactiva",
+              "value": "={{ $json.messages[0].type === 'interactive' }}",
+              "type": "boolean"
+            },
+            {
+              "id": "a11",
+              "name": "interactive_tipo",
+              "value": "={{ $json.messages[0].interactive?.type }}",
+              "type": "string"
+            },
+            {
+              "id": "a12",
+              "name": "interactive_id",
+              "value": "={{ $json.messages[0].interactive?.button_reply?.id ?? $json.messages[0].interactive?.list_reply?.id }}",
+              "type": "string"
+            },
+            {
+              "id": "a13",
+              "name": "mensaje_context_id",
+              "value": "={{ $json.messages[0].context?.id }}",
+              "type": "string"
+            },
+            {
+              "id": "a14",
+              "name": "tipo",
+              "value": "={{ $json.messages[0].type }}",
+              "type": "string"
+            },
+            {
+              "id": "a15",
+              "name": "nombre_perfil",
+              "value": "={{ $json.contacts?.[0]?.profile?.name || '' }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "n7",
+      "name": "07 · Contexto — Profesionales Activos",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "alwaysOutputData": true,
+      "position": [
+        -1600,
+        1000
+      ],
+      "parameters": {
+        "resource": "database",
+        "operation": "executeQuery",
+        "query": "SELECT id, nombre, especialidad, duracion_turno_min, obras_sociales, valor_consulta, valor_consulta_urgencia, direccion, telefono_consultorio FROM profesionales WHERE activo = true ORDER BY id LIMIT 1",
+        "options": {}
+      },
+      "credentials": {
+        "postgres": {
+          "name": "Postgres account"
+        }
+      }
+    },
+    {
+      "id": "n8",
+      "name": "08 · Contexto — Turnos Activos del Paciente",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "alwaysOutputData": true,
+      "position": [
+        -660,
+        300
+      ],
+      "parameters": {
+        "resource": "database",
+        "operation": "executeQuery",
+        "query": "SELECT id, profesional_id, fecha_hora_inicio, fecha_hora_fin, es_urgencia FROM turnos WHERE paciente_whatsapp = $1 AND estado = 'confirmado' AND fecha_hora_inicio > now() ORDER BY fecha_hora_inicio LIMIT 10",
+        "options": {
+          "queryReplacement": "={{ $('04 · Extracción — Teléfono y Mensaje').first().json.telefono }}"
+        }
+      },
+      "credentials": {
+        "postgres": {
+          "name": "Postgres account"
+        }
+      }
+    },
+    {
+      "id": "n28",
+      "name": "26 · SF2 — Crear Evento de Turno",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "onError": "continueErrorOutput",
+      "position": [
+        1340,
+        60
+      ],
+      "parameters": {
+        "source": "database",
+        "workflowId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "REEMPLAZAR_ID_SF2",
+          "cachedResultName": "ClinicBot - SF2 Crear Evento de Turno"
+        },
+        "mode": "once",
+        "options": {}
+      }
+    },
+    {
+      "id": "n29",
+      "name": "27 · Formatear — Turno Confirmado",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1580,
+        -20
+      ],
+      "parameters": {
+        "language": "javaScript",
+        "jsCode": "const formatter = new Intl.DateTimeFormat('es-AR', {\n  weekday: 'long', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit', hour12: false,\n  timeZone: 'America/Argentina/Buenos_Aires',\n});\nreturn [{ json: { mensaje: `✅ Su turno quedó confirmado para el ${formatter.format(new Date($json.fecha_hora_inicio))} h. Si necesita cambiarlo o cancelarlo, escríbanos por aquí.` } }];\n"
+      }
+    },
+    {
+      "id": "n30",
+      "name": "28 · WhatsApp — Enviar Confirmación",
+      "type": "n8n-nodes-base.whatsApp",
+      "typeVersion": 1.1,
+      "position": [
+        1820,
+        -20
+      ],
+      "parameters": {
+        "operation": "send",
+        "phoneNumberId": "={{ $('01b · Config — Número y Graph').first().json.phone_number_id }}",
+        "recipientPhoneNumber": "={{ $('04 · Extracción — Teléfono y Mensaje').first().json.telefono_envio }}",
+        "textBody": "={{ $('27 · Formatear — Turno Confirmado').first().json.mensaje }}",
+        "additionalFields": {}
+      },
+      "credentials": {
+        "whatsAppApi": {
+          "name": "WhatsApp account"
+        }
+      }
+    },
+    {
+      "id": "n33",
+      "name": "30 · Fallback — Error al Crear Turno",
+      "type": "n8n-nodes-base.whatsApp",
+      "typeVersion": 1.1,
+      "position": [
+        1580,
+        160
+      ],
+      "parameters": {
+        "operation": "send",
+        "phoneNumberId": "={{ $('01b · Config — Número y Graph').first().json.phone_number_id }}",
+        "recipientPhoneNumber": "={{ $('04 · Extracción — Teléfono y Mensaje').first().json.telefono_envio }}",
+        "textBody": "No pudimos confirmar el turno por un problema técnico. Escríbanos de nuevo en unos minutos o llame al consultorio.",
+        "additionalFields": {}
+      },
+      "credentials": {
+        "whatsAppApi": {
+          "name": "WhatsApp account"
+        }
+      }
+    },
+    {
+      "id": "n34",
+      "name": "30b · Alerta — Falla SF2",
+      "type": "n8n-nodes-base.whatsApp",
+      "typeVersion": 1.1,
+      "position": [
+        1820,
+        160
+      ],
+      "parameters": {
+        "operation": "send",
+        "phoneNumberId": "={{ $('01b · Config — Número y Graph').first().json.phone_number_id }}",
+        "recipientPhoneNumber": "=+54 11 0000 0000",
+        "textBody": "=⚠️ ClinicBot — Falla en SF2 (Crear Evento de Turno).\nTeléfono: {{ $('04 · Extracción — Teléfono y Mensaje').first().json.telefono }}\nRevisar Google Calendar / Postgres.",
+        "additionalFields": {}
+      },
+      "credentials": {
+        "whatsAppApi": {
+          "name": "WhatsApp account"
+        }
+      }
+    },
+    {
+      "id": "n36",
+      "name": "32 · SF3 — Cancelar Turno",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "onError": "continueErrorOutput",
+      "position": [
+        1340,
+        380
+      ],
+      "parameters": {
+        "source": "database",
+        "workflowId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "REEMPLAZAR_ID_SF3",
+          "cachedResultName": "ClinicBot - SF3 Cancelar o Reprogramar Turno"
+        },
+        "mode": "once",
+        "options": {}
+      }
+    },
+    {
+      "id": "n37",
+      "name": "33 · Formatear — Turno Cancelado",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1580,
+        300
+      ],
+      "parameters": {
+        "language": "javaScript",
+        "jsCode": "return [{ json: { mensaje: 'Su turno quedó cancelado. Si quiere sacar otro, escríbanos por aquí.' } }];\n"
+      }
+    },
+    {
+      "id": "n38",
+      "name": "34 · WhatsApp — Enviar Cancelación",
+      "type": "n8n-nodes-base.whatsApp",
+      "typeVersion": 1.1,
+      "position": [
+        1820,
+        300
+      ],
+      "parameters": {
+        "operation": "send",
+        "phoneNumberId": "={{ $('01b · Config — Número y Graph').first().json.phone_number_id }}",
+        "recipientPhoneNumber": "={{ $('04 · Extracción — Teléfono y Mensaje').first().json.telefono_envio }}",
+        "textBody": "={{ $('33 · Formatear — Turno Cancelado').first().json.mensaje }}",
+        "additionalFields": {}
+      },
+      "credentials": {
+        "whatsAppApi": {
+          "name": "WhatsApp account"
+        }
+      }
+    },
+    {
+      "id": "n41",
+      "name": "36 · Fallback — Error al Cancelar",
+      "type": "n8n-nodes-base.whatsApp",
+      "typeVersion": 1.1,
+      "position": [
+        1580,
+        480
+      ],
+      "parameters": {
+        "operation": "send",
+        "phoneNumberId": "={{ $('01b · Config — Número y Graph').first().json.phone_number_id }}",
+        "recipientPhoneNumber": "={{ $('04 · Extracción — Teléfono y Mensaje').first().json.telefono_envio }}",
+        "textBody": "No pudimos cancelar el turno por un problema técnico. Escríbanos de nuevo en unos minutos o llame al consultorio.",
+        "additionalFields": {}
+      },
+      "credentials": {
+        "whatsAppApi": {
+          "name": "WhatsApp account"
+        }
+      }
+    },
+    {
+      "id": "n42",
+      "name": "36b · Alerta — Falla SF3 (Cancelar)",
+      "type": "n8n-nodes-base.whatsApp",
+      "typeVersion": 1.1,
+      "position": [
+        1820,
+        480
+      ],
+      "parameters": {
+        "operation": "send",
+        "phoneNumberId": "={{ $('01b · Config — Número y Graph').first().json.phone_number_id }}",
+        "recipientPhoneNumber": "=+54 11 0000 0000",
+        "textBody": "=⚠️ ClinicBot — Falla en SF3 (Cancelar Turno).\nTeléfono: {{ $('04 · Extracción — Teléfono y Mensaje').first().json.telefono }}\nRevisar turno_id y estado en la tabla turnos.",
+        "additionalFields": {}
+      },
+      "credentials": {
+        "whatsAppApi": {
+          "name": "WhatsApp account"
+        }
+      }
+    },
+    {
+      "id": "n44",
+      "name": "38 · SF3 — Reprogramar Turno",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "onError": "continueErrorOutput",
+      "position": [
+        1340,
+        700
+      ],
+      "parameters": {
+        "source": "database",
+        "workflowId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "REEMPLAZAR_ID_SF3",
+          "cachedResultName": "ClinicBot - SF3 Cancelar o Reprogramar Turno"
+        },
+        "mode": "once",
+        "options": {}
+      }
+    },
+    {
+      "id": "n45",
+      "name": "39 · Formatear — Turno Reprogramado",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1580,
+        620
+      ],
+      "parameters": {
+        "language": "javaScript",
+        "jsCode": "const formatter = new Intl.DateTimeFormat('es-AR', {\n  weekday: 'long', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit', hour12: false,\n  timeZone: 'America/Argentina/Buenos_Aires',\n});\nreturn [{ json: { mensaje: `✅ Su turno quedó cambiado para el ${formatter.format(new Date($json.fecha_hora_inicio))} h. Si necesita algo más, escríbanos por aquí.` } }];\n"
+      }
+    },
+    {
+      "id": "n46",
+      "name": "40 · WhatsApp — Enviar Reprogramación",
+      "type": "n8n-nodes-base.whatsApp",
+      "typeVersion": 1.1,
+      "position": [
+        1820,
+        620
+      ],
+      "parameters": {
+        "operation": "send",
+        "phoneNumberId": "={{ $('01b · Config — Número y Graph').first().json.phone_number_id }}",
+        "recipientPhoneNumber": "={{ $('04 · Extracción — Teléfono y Mensaje').first().json.telefono_envio }}",
+        "textBody": "={{ $('39 · Formatear — Turno Reprogramado').first().json.mensaje }}",
+        "additionalFields": {}
+      },
+      "credentials": {
+        "whatsAppApi": {
+          "name": "WhatsApp account"
+        }
+      }
+    },
+    {
+      "id": "n49",
+      "name": "42 · Fallback — Error al Reprogramar",
+      "type": "n8n-nodes-base.whatsApp",
+      "typeVersion": 1.1,
+      "position": [
+        1580,
+        800
+      ],
+      "parameters": {
+        "operation": "send",
+        "phoneNumberId": "={{ $('01b · Config — Número y Graph').first().json.phone_number_id }}",
+        "recipientPhoneNumber": "={{ $('04 · Extracción — Teléfono y Mensaje').first().json.telefono_envio }}",
+        "textBody": "No pudimos cambiar el turno por un problema técnico; sigue en su horario anterior. Escríbanos de nuevo en unos minutos o llame al consultorio.",
+        "additionalFields": {}
+      },
+      "credentials": {
+        "whatsAppApi": {
+          "name": "WhatsApp account"
+        }
+      }
+    },
+    {
+      "id": "n50",
+      "name": "43 · Alerta — Falla SF3 (Reprogramar)",
+      "type": "n8n-nodes-base.whatsApp",
+      "typeVersion": 1.1,
+      "position": [
+        1820,
+        800
+      ],
+      "parameters": {
+        "operation": "send",
+        "phoneNumberId": "={{ $('01b · Config — Número y Graph').first().json.phone_number_id }}",
+        "recipientPhoneNumber": "=+54 11 0000 0000",
+        "textBody": "=⚠️ ClinicBot — Falla en SF3 (Reprogramar Turno).\nTeléfono: {{ $('04 · Extracción — Teléfono y Mensaje').first().json.telefono }}\nRevisar turno_id, nueva fecha y estado en la tabla turnos.",
+        "additionalFields": {}
+      },
+      "credentials": {
+        "whatsAppApi": {
+          "name": "WhatsApp account"
+        }
+      }
+    },
+    {
+      "id": "n59",
+      "name": "04b · ¿Es Comando /reset Autorizado?",
+      "notes": "Comando de testing (/reset o /clean), solo desde el número autorizado. Hay que quitarlo antes del lanzamiento. De cualquier otro número sigue como texto normal.",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        -1000,
+        460
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "c1",
+              "leftValue": "={{ ['/reset', '/clean'].includes(($('04 · Extracción — Teléfono y Mensaje').first().json.mensaje || '').trim().toLowerCase()) && $('04 · Extracción — Teléfono y Mensaje').first().json.telefono === '5491100000000' }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "n61",
+      "name": "04d · Confirmar Reset al Tester",
+      "type": "n8n-nodes-base.whatsApp",
+      "typeVersion": 1.1,
+      "position": [
+        -560,
+        560
+      ],
+      "parameters": {
+        "operation": "send",
+        "phoneNumberId": "={{ $('01b · Config — Número y Graph').first().json.phone_number_id }}",
+        "recipientPhoneNumber": "={{ $('04 · Extracción — Teléfono y Mensaje').first().json.telefono_envio }}",
+        "textBody": "✅ Sesión reiniciada: se borraron el estado, los turnos de prueba y sus eventos de Google Calendar.",
+        "additionalFields": {}
+      },
+      "credentials": {
+        "whatsAppApi": {
+          "name": "WhatsApp account"
+        }
+      }
+    },
+    {
+      "id": "n70",
+      "name": "04k · Reset Manual — Buscar Turnos con Evento",
+      "notes": "Solo turnos 'confirmado': los 'reprogramado' comparten el mismo google_event_id que su fila nueva, y los 'cancelado' ya tuvieron su evento borrado por SF3. alwaysOutputData=true para que 0 turnos no corte la cadena del /reset en silencio.",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "alwaysOutputData": true,
+      "position": [
+        -780,
+        700
+      ],
+      "parameters": {
+        "resource": "database",
+        "operation": "executeQuery",
+        "query": "SELECT t.google_event_id, p.google_calendar_id\nFROM turnos t\nJOIN profesionales p ON p.id = t.profesional_id\nWHERE t.paciente_whatsapp = $1 AND t.estado = 'confirmado' AND t.google_event_id IS NOT NULL",
+        "options": {
+          "queryReplacement": "={{ $('04 · Extracción — Teléfono y Mensaje').first().json.telefono }}"
+        }
+      },
+      "credentials": {
+        "postgres": {
+          "name": "Postgres account"
+        }
+      }
+    },
+    {
+      "id": "n71",
+      "name": "04l · ¿Hay Turnos con Evento?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        -620,
+        700
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "c1",
+              "leftValue": "={{ $json.google_event_id }}",
+              "rightValue": "",
+              "operator": {
+                "type": "any",
+                "operation": "exists"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "n72",
+      "name": "04m · Reset Manual — Borrar Evento de Calendar",
+      "notes": "onError continueRegularOutput: si el evento ya estaba borrado (p.ej. borrado a mano en Calendar -> Google responde error) no debe cortar el resto del /reset. NO usar continueErrorOutput: esa salida quedaba sin conectar y el /reset moría en silencio; y conectarla también a 04q haría correr 04q dos veces (doble confirmación) si un borrado anda y otro falla. 04q detecta los items con 'error' y dispara la alerta 04s.",
+      "type": "n8n-nodes-base.googleCalendar",
+      "typeVersion": 1.3,
+      "onError": "continueRegularOutput",
+      "position": [
+        -460,
+        620
+      ],
+      "parameters": {
+        "resource": "event",
+        "operation": "delete",
+        "calendar": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $json.google_calendar_id }}"
+        },
+        "eventId": "={{ $json.google_event_id }}"
+      },
+      "credentials": {
+        "googleCalendarOAuth2Api": {
+          "name": "Google Calendar account"
+        }
+      }
+    },
+    {
+      "id": "n73",
+      "name": "04q · Reset Manual — Consolidar",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -300,
+        700
+      ],
+      "parameters": {
+        "language": "javaScript",
+        "jsCode": "// Colapsa a exactamente 1 item sin importar cuántos turnos/eventos había\n// (0, 1 o varios) — así el resto de la cadena de /reset (borrar propuestas,\n// desvincular, borrar turnos, confirmar) corre una sola vez, no una vez por\n// turno encontrado.\n//\n// 04m usa continueRegularOutput: un borrado fallido llega acá como item con\n// 'error' (solo trae el mensaje; el event id se recupera por pairedItem desde 04k).\nconst errores = [];\n$input.all().forEach((item, i) => {\n  if (!item.json.error) return;\n  let eventId = '(desconocido)';\n  try { eventId = $('04k · Reset Manual — Buscar Turnos con Evento').itemMatching(i).json.google_event_id || eventId; } catch (e) {}\n  errores.push({ google_event_id: eventId, error: String(item.json.error) });\n});\n\nconst telefono = $('04 · Extracción — Teléfono y Mensaje').first().json.telefono;\nconst alerta_texto = errores.length === 0 ? '' :\n  `⚠️ ClinicBot: /reset de ${telefono} no pudo borrar ${errores.length} evento(s) de Google Calendar (el resto del reset se completó igual). ` +\n  `Si el evento ya estaba borrado a mano es inofensivo; si no, puede haber quedado huérfano en el calendario.\\n` +\n  errores.map(e => `• ${e.google_event_id}: ${e.error}`).join('\\n');\n\nreturn [{ json: { hay_errores_calendar: errores.length > 0, errores_calendar: errores, alerta_texto } }];\n"
+      }
+    },
+    {
+      "id": "n74",
+      "name": "04n · Reset Manual — Borrar Propuestas Pendientes",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        -140,
+        700
+      ],
+      "parameters": {
+        "resource": "database",
+        "operation": "executeQuery",
+        "query": "DELETE FROM propuestas_pendientes WHERE session_id = $1",
+        "options": {
+          "queryReplacement": "={{ $('04 · Extracción — Teléfono y Mensaje').first().json.telefono }}"
+        }
+      },
+      "credentials": {
+        "postgres": {
+          "name": "Postgres account"
+        }
+      }
+    },
+    {
+      "id": "n75",
+      "name": "04o · Reset Manual — Desvincular Turnos",
+      "notes": "turno_relacionado_id tiene FK a turnos(id) sin ON DELETE — hay que romper el auto-vínculo (reprogramaciones) antes de poder borrar las filas.",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        20,
+        700
+      ],
+      "parameters": {
+        "resource": "database",
+        "operation": "executeQuery",
+        "query": "UPDATE turnos SET turno_relacionado_id = NULL WHERE paciente_whatsapp = $1",
+        "options": {
+          "queryReplacement": "={{ $('04 · Extracción — Teléfono y Mensaje').first().json.telefono }}"
+        }
+      },
+      "credentials": {
+        "postgres": {
+          "name": "Postgres account"
+        }
+      }
+    },
+    {
+      "id": "n76",
+      "name": "04p · Reset Manual — Borrar Turnos",
+      "notes": "Solo borra los turnos del número de prueba.",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        180,
+        700
+      ],
+      "parameters": {
+        "resource": "database",
+        "operation": "executeQuery",
+        "query": "DELETE FROM turnos WHERE paciente_whatsapp = $1",
+        "options": {
+          "queryReplacement": "={{ $('04 · Extracción — Teléfono y Mensaje').first().json.telefono }}"
+        }
+      },
+      "credentials": {
+        "postgres": {
+          "name": "Postgres account"
+        }
+      }
+    },
+    {
+      "id": "n101",
+      "name": "50 · Cargar Estado de la Conversación",
+      "notes": "alwaysOutputData=true: si no hay fila (sesión sin reserva en curso) igual pasa un item vacío, para que 51 lo detecte como 'sin_sesion' en vez de cortar en silencio.",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "alwaysOutputData": true,
+      "position": [
+        -1340,
+        1000
+      ],
+      "parameters": {
+        "resource": "database",
+        "operation": "executeQuery",
+        "query": "SELECT etapa, propuestas, datos_paciente, profesional_id, ultimo_mensaje_id, turno_id_objetivo, accion_pendiente, turno_objetivo_fecha_hora, (creado_en < now() - interval '2 hours') AS vieja FROM propuestas_pendientes WHERE session_id = $1",
+        "options": {
+          "queryReplacement": "={{ $('04 · Extracción — Teléfono y Mensaje').first().json.telefono }}"
+        }
+      },
+      "credentials": {
+        "postgres": {
+          "name": "Postgres account"
+        }
+      }
+    },
+    {
+      "id": "n102",
+      "name": "51 · Decidir Ruta (sin IA)",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -1080,
+        1000
+      ],
+      "parameters": {
+        "language": "javaScript",
+        "jsCode": "// Único punto de decisión del bot, sin modelo de lenguaje. Recibe el estado guardado\n// (nodo 50) y el mensaje (nodo 04) y devuelve { ruta, ... }.\n//  - ruta 'paso': 53 arma el mensaje indicado en `paso`.\n//  - las demás rutas las reparte el Switch 52.\nconst estado = $json;\nconst extraido = $('04 · Extracción — Teléfono y Mensaje').first().json;\nconst profesional = $('07 · Contexto — Profesionales Activos').first().json || {};\nconst id = extraido.interactive_id || '';\nconst contextId = extraido.mensaje_context_id || null;\nconst texto = extraido.tipo === 'text' ? String(extraido.mensaje || '').trim() : '';\n\nconst etapa = estado.etapa || null;\nconst propuestas = Array.isArray(estado.propuestas) ? estado.propuestas : [];\nconst datos = estado.datos_paciente || {};\n\nconst salir = (o) => [{ json: { telefono: extraido.telefono, ...o } }];\nconst paso = (nombre, extra = {}) => salir({ ruta: 'paso', paso: nombre, datos, ...extra });\n\n// ---------- Emergencias (texto) ----------\nconst norm = s => s.toLowerCase().normalize('NFD').replace(/[\\u0300-\\u036f]/g, '')\n  .replace(/[^a-z0-9\\s]/g, ' ').replace(/(.)\\1{2,}/g, '$1').replace(/\\s+/g, ' ').trim();\nconst PECHO = '(?:pecho|pehco|pexo|peco|torax)';\nconst ALARMA = [\n  new RegExp(`\\\\b(?:dolor(?:es)?|dolorsito|dolorcito|puntadas?|presion|opresion|apretad[oa]|ardor|molestias?|pinchazos?)\\\\b(?: \\\\w+){0,4} ${PECHO}\\\\b`),\n  new RegExp(`\\\\b(?:duele|duel|dule|aprieta|oprime|arde)\\\\b(?: \\\\w+){0,4} ${PECHO}\\\\b`),\n  new RegExp(`\\\\b${PECHO}\\\\b(?: \\\\w+){0,2} (?:duele|aprieta|oprime|cerrado|apretado)\\\\b`),\n  /\\b(?:duele|dolor)\\b(?: \\w+){0,3} brazo izquierdo\\b/,\n  /\\bno (?:puedo|puede|logro|consigo) (?:casi )?(?:respirar|respirr|repirar)\\b/,\n  /\\b(?:me|le) (?:falta|cuesta)(?: \\w+){0,2} (?:aire|respirar|repirar)\\b/,\n  /\\b(?:falta de aire|sin aire|me ahogo|se ahoga|ahogad[oa]|dificultad (?:para|al) respirar)\\b/,\n  /\\b(?:me|se) (?:desmay\\w+|desvanec\\w+)|\\b(?:perdi|perdio) (?:el conocimiento|la conciencia)\\b|\\bno (?:reacciona|responde|despierta)\\b|\\binconsciente\\b/,\n  /\\b(?:infarto|infartando|paro cardiaco|acv|derrame cerebral)\\b/,\n  /\\b(?:cara|boca) (?:torcida|dormida|caida)\\b|\\bno puede hablar\\b|\\b(?:brazo|lado) (?:izquierdo )?(?:dormido|adormecido|paralizado)\\b/,\n  /\\b(?:es|tengo|hay|tenemos) una (?:emergencia|urgencia)\\b/,\n];\nconst NEG = /\\b(?:no|nunca|sin|tampoco|ni)(?: (?:tengo|tiene|tuve|tuvo|siento|siente|me|le|he|ha|tenido|hay|es|un|una|ningun|el|mas|ya))*\\s*$/;\nfunction esEmergencia(t) {\n  const s = norm(t);\n  return ALARMA.some(re => [...s.matchAll(new RegExp(re.source, 'g'))].some(m => !NEG.test(s.slice(0, m.index))));\n}\n// Va antes que todo lo demás, también mientras se espera el nombre.\nif (texto && esEmergencia(texto)) return salir({ ruta: 'urgencia', paso: 'urgencia', datos, origen: 'mensaje escrito' });\n\n// ---------- Botones del menú: valen siempre, aunque el mensaje sea viejo ----------\nconst nombrePlausible = (n) => {\n  const limpio = String(n || '').replace(/[^\\p{L}\\p{M}'’.\\- ]/gu, ' ').replace(/\\s+/g, ' ').trim();\n  const palabras = limpio.split(' ').filter(p => /\\p{L}/u.test(p));\n  return limpio.length >= 5 && limpio.length <= 60 && palabras.length >= 2 && palabras.length <= 6 ? limpio : null;\n};\n// Repite el paso pendiente con un aviso, sin perder lo elegido. Si no hay nada pendiente\n// o quedó de hace más de dos horas, muestra el menú.\nfunction retomar(aviso, avisoMenu) {\n  const a = `${aviso} Seguimos donde estaba. Si prefiere empezar de nuevo, escriba «menú».`;\n  const b = {\n    aviso: a, profesional_id: estado.profesional_id || null, datos_paciente: estado.datos_paciente || null,\n    accion_pendiente: estado.accion_pendiente || null, turno_id_objetivo: estado.turno_id_objetivo || null,\n    turno_objetivo_fecha_hora: estado.turno_objetivo_fecha_hora || null,\n  };\n  if (etapa && estado.vieja !== true) switch (etapa) {\n    case 'esperando_nombre': return paso(datos.nombre_propuesto ? 'confirmar_nombre' : 'pedir_nombre', { aviso: a });\n    case 'esperando_cobertura': return paso('cobertura', { aviso: a });\n    case 'esperando_motivo': return paso('motivo', { aviso: a });\n    case 'esperando_tipo': return paso('urgente_o_programado', { aviso: a });\n    case 'esperando_dia': return salir({ ...b, ruta: 'repetir_dias', dias: propuestas, es_urgencia: datos.es_urgencia === true });\n    case 'esperando_franja': return salir({ ...b, ruta: 'repetir_horarios', franjas: propuestas });\n    case 'esperando_horario': return salir({ ...b, ruta: 'repetir_horarios', propuestas });\n    case 'esperando_confirmacion': return salir({ ...b, ruta: 'hora_elegida', slot_elegido: propuestas[0] || null });\n    case 'esperando_turno': return salir({ ...b, ruta: 'repetir_turnos', turnos: propuestas, accion: estado.accion_pendiente });\n  }\n  return paso('menu', avisoMenu ? { aviso: avisoMenu } : {});\n}\nfunction empezarAlta(esUrgencia) {\n  if (!profesional.id) return paso('contacto', { aviso: 'En este momento no podemos dar turnos por este medio.' });\n  const perfil = nombrePlausible(extraido.nombre_perfil);\n  const nuevos = { es_urgencia: esUrgencia, nombre_propuesto: perfil };\n  return paso(perfil ? 'confirmar_nombre' : 'pedir_nombre', { datos: nuevos });\n}\nswitch (id) {\n  case 'menu_inicio': return paso('menu');\n  case 'menu_opciones': return paso('opciones');\n  case 'menu_precios': return paso('precios');\n  case 'menu_lugar': return paso('lugar');\n  case 'menu_contacto': return paso('contacto');\n  case 'menu_urgencia': return salir({ ruta: 'urgencia', paso: 'urgencia', datos, origen: 'opción del menú' });\n  case 'menu_sacar': return empezarAlta(null);\n  case 'menu_turno_urgente': return empezarAlta(true);\n  case 'menu_cambiar': return salir({ ruta: 'gestionar', accion: 'reprogramar' });\n  case 'menu_cancelar': return salir({ ruta: 'gestionar', accion: 'cancelar' });\n}\n\n// ---------- Mensajes sin botón ----------\nif (!id) {\n  if (['reaction', 'system'].includes(extraido.tipo)) return salir({ ruta: 'ignorar' });\n  const SOLO_TEXTO = 'Por este medio solo podemos leer texto y botones; no podemos escuchar audios ni ver imágenes.';\n  if (['image', 'document'].includes(extraido.tipo)) {\n    // Los pacientes mandan el comprobante de pago por este chat: acuse simple, sin menú.\n    // El bot no guarda ni lee el archivo.\n    const t = 'Recibimos su archivo. Gracias. Si es una urgencia, llame al 107 o al 911.';\n    return etapa && etapa !== 'procesando' && estado.vieja !== true ? retomar(t) : paso('archivo');\n  }\n  if (!texto) {\n    // El bot no puede saber qué dice un audio o una foto: por si cuenta un síntoma, se indica el 107.\n    const t = extraido.tipo === 'sticker' ? SOLO_TEXTO : `${SOLO_TEXTO} Si es una urgencia, llame al 107 o al 911.`;\n    return retomar(t, t);\n  }\n  const t = norm(texto);\n  if (['menu', 'inicio', 'volver', 'salir'].includes(t)) return paso('menu');\n  if (etapa === 'esperando_nombre') {\n    const sinRaros = !/[^\\p{L}\\p{M}'’.\\- ]/u.test(texto);\n    const n = sinRaros ? nombrePlausible(texto) : null;\n    return n\n      ? paso('confirmar_nombre', { datos: { ...datos, nombre_propuesto: n } })\n      : paso('pedir_nombre', { aviso: 'No pudimos leer el nombre.' });\n  }\n  if (!etapa && /^(?:ok|dale|listo|perfecto|(?:muchas |mil )?gracias)(?: (?:ok|dale|listo|perfecto|(?:muchas |mil )?gracias))*$/.test(t)) return paso('cortesia');\n  return retomar('Este chat funciona con botones.');\n}\n\n// ---------- Botones de un paso ----------\nconst vencida = () => retomar('Ese botón era de un mensaje anterior.', 'Esa opción ya no está disponible.');\nif (etapa === 'procesando') return salir({ ruta: 'procesando' });\nif (!etapa) return vencida();\n// Un día de una lista anterior sigue sirviendo mientras se elige el turno: el botón lleva\n// la fecha y los horarios se consultan de nuevo.\nconst otroDia = /^dia_(\\d{4}-\\d{2}-\\d{2})$/.exec(id);\nif (otroDia && ['esperando_dia', 'esperando_franja', 'esperando_horario', 'esperando_confirmacion'].includes(etapa)\n    && estado.accion_pendiente !== 'cancelar') {\n  return salir({ ruta: 'dia_elegido', fecha_elegida: otroDia[1], profesional_id: estado.profesional_id || null,\n    datos_paciente: estado.datos_paciente || null, accion_pendiente: estado.accion_pendiente || null,\n    turno_id_objetivo: estado.turno_id_objetivo || null, turno_objetivo_fecha_hora: estado.turno_objetivo_fecha_hora || null });\n}\n// WhatsApp deja tocar mensajes viejos para siempre: si el botón no es del último\n// mensaje enviado, se rechaza en vez de resolverlo contra datos ya reemplazados.\nif (estado.ultimo_mensaje_id && contextId && contextId !== estado.ultimo_mensaje_id) return vencida();\n\nconst indice = (prefijo) => {\n  const m = new RegExp(`^${prefijo}_(\\\\d+)$`).exec(id);\n  return m ? propuestas[parseInt(m[1], 10) - 1] : undefined;\n};\nconst base = {\n  profesional_id: estado.profesional_id || null,\n  datos_paciente: estado.datos_paciente || null,\n  accion_pendiente: estado.accion_pendiente || null,\n  turno_id_objetivo: estado.turno_id_objetivo || null,\n  turno_objetivo_fecha_hora: estado.turno_objetivo_fecha_hora || null,\n};\n\nconst yaPaso = (slot) => slot && slot.inicio && DateTime.fromISO(slot.inicio) <= DateTime.now();\nconst PASO = 'Ese horario ya pasó. Estos son los próximos disponibles.';\n\nif (etapa === 'esperando_nombre') {\n  if (id === 'nombre_ok' && datos.nombre_propuesto) {\n    return paso('cobertura', { datos: { es_urgencia: datos.es_urgencia ?? null, nombre: datos.nombre_propuesto } });\n  }\n  if (id === 'nombre_otro') return paso('pedir_nombre');\n}\nif (etapa === 'esperando_cobertura') {\n  if (id === 'cob_otra') return paso('otra_cobertura');\n  const c = id === 'cob_particular' ? 'Particular' : indice('cob');\n  if (c) return paso('motivo', { datos: { ...datos, obra_social: c } });\n}\nif (etapa === 'esperando_motivo') {\n  const m = indice('motivo');\n  if (m) {\n    const d = { ...datos, motivo: m };\n    return d.es_urgencia === true ? salir({ ruta: 'datos_completos', datos: d }) : paso('urgente_o_programado', { datos: d });\n  }\n}\nif (etapa === 'esperando_tipo' && ['tipo_programado', 'tipo_urgente'].includes(id)) {\n  return salir({ ruta: 'datos_completos', datos: { ...datos, es_urgencia: id === 'tipo_urgente' } });\n}\nif (etapa === 'esperando_turno') {\n  const t = indice('turno');\n  if (t && t.id) {\n    return salir({ ...base, ruta: 'turno_elegido', profesional_id: t.profesional_id ?? base.profesional_id,\n      turno_id_objetivo: t.id, turno_objetivo_fecha_hora: t.fecha_hora_inicio });\n  }\n}\nif (etapa === 'esperando_dia') {\n  if (id === 'ver_mas_fechas') return salir({ ...base, ruta: 'ver_mas_fechas', dias_previos: propuestas });\n  const d = indice('dia');\n  if (d && d.fecha) return salir({ ...base, ruta: 'dia_elegido', fecha_elegida: d.fecha });\n}\nif (['esperando_dia', 'esperando_franja', 'esperando_horario'].includes(etapa) && id === 'ver_otros_dias') return salir({ ...base, ruta: 'ver_otros_dias' });\nif (etapa === 'esperando_franja') {\n  const f = indice('franja');\n  if (f && f.fecha && Number.isInteger(f.franja)) return salir({ ...base, ruta: 'franja_elegida', franja_elegida: f });\n}\nif (etapa === 'esperando_horario') {\n  const h = indice('hora');\n  if (yaPaso(h)) return salir({ ...base, ruta: 'ver_otros_dias', aviso: PASO });\n  if (h && h.inicio) return salir({ ...base, ruta: 'hora_elegida', slot_elegido: h });\n}\nif (etapa === 'esperando_confirmacion') {\n  const elegida = propuestas[0] || null;\n  // Al cancelar, propuestas queda vacío: 'confirmar' no exige elegida.\n  if (id === 'confirmar' && yaPaso(elegida)) return salir({ ...base, ruta: 'ver_otros_dias', aviso: PASO });\n  if (id === 'confirmar') return salir({ ...base, ruta: 'confirmar', elegida });\n  if (id === 'elegir_otro' && elegida) return salir({ ...base, ruta: 'elegir_otro', elegida });\n  if (id === 'no_cancelar') return salir({ ...base, ruta: 'no_cancelar' });\n}\nreturn vencida();\n"
+      }
+    },
+    {
+      "id": "n103",
+      "name": "52 · Switch — Ruta",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.4,
+      "position": [
+        -820,
+        1000
+      ],
+      "parameters": {
+        "mode": "rules",
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "loose",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "c1",
+                    "leftValue": "={{ $json.ruta }}",
+                    "rightValue": "paso",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "paso"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "loose",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "c1",
+                    "leftValue": "={{ $json.ruta }}",
+                    "rightValue": "urgencia",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "urgencia"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "loose",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "c1",
+                    "leftValue": "={{ $json.ruta }}",
+                    "rightValue": "datos_completos",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "datos_completos"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "loose",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "c1",
+                    "leftValue": "={{ $json.ruta }}",
+                    "rightValue": "gestionar",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "gestionar"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "loose",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "c1",
+                    "leftValue": "={{ $json.ruta }}",
+                    "rightValue": "dia_elegido",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "dia_elegido"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "loose",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "c1",
+                    "leftValue": "={{ $json.ruta }}",
+                    "rightValue": "ver_mas_fechas",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "ver_mas_fechas"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "loose",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "c1",
+                    "leftValue": "={{ $json.ruta }}",
+                    "rightValue": "ver_otros_dias",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "ver_otros_dias"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "loose",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "c1",
+                    "leftValue": "={{ $json.ruta }}",
+                    "rightValue": "franja_elegida",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "franja_elegida"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "loose",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "c1",
+                    "leftValue": "={{ $json.ruta }}",
+                    "rightValue": "hora_elegida",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "hora_elegida"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "loose",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "c1",
+                    "leftValue": "={{ $json.ruta }}",
+                    "rightValue": "elegir_otro",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "elegir_otro"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "loose",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "c1",
+                    "leftValue": "={{ $json.ruta }}",
+                    "rightValue": "confirmar",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "confirmar"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "loose",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "c1",
+                    "leftValue": "={{ $json.ruta }}",
+                    "rightValue": "turno_elegido",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "turno_elegido"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "loose",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "c1",
+                    "leftValue": "={{ $json.ruta }}",
+                    "rightValue": "no_cancelar",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "no_cancelar"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "loose",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "c1",
+                    "leftValue": "={{ $json.ruta }}",
+                    "rightValue": "procesando",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "procesando"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "loose",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "c1",
+                    "leftValue": "={{ $json.ruta }}",
+                    "rightValue": "repetir_dias",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "repetir_dias"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "loose",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "c1",
+                    "leftValue": "={{ $json.ruta }}",
+                    "rightValue": "repetir_horarios",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "repetir_horarios"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "loose",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "c1",
+                    "leftValue": "={{ $json.ruta }}",
+                    "rightValue": "repetir_turnos",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "repetir_turnos"
+            }
+          ]
+        },
+        "options": {
+          "fallbackOutput": "extra",
+          "renameFallbackOutput": "ignorar"
+        }
+      }
+    },
+    {
+      "id": "n106",
+      "name": "54a · Preparar Rango Inicial — Lista de Días",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -40,
+        1000
+      ],
+      "parameters": {
+        "language": "javaScript",
+        "jsCode": "// SF1 separa por hora exacta: urgente, dentro de las 24 horas; programado, a partir de las 24 horas.\nconst hoy = DateTime.now().setZone('America/Argentina/Buenos_Aires');\nconst esUrgencia = ($json.datos_paciente && $json.datos_paciente.es_urgencia) === true;\nconst inicial = (esUrgencia ? hoy : hoy.plus({ days: 1 })).startOf('day');\n\nreturn [{ json: {\n  profesional_id: $json.profesional_id,\n  fecha_desde: inicial.toISO(),\n  fecha_hasta: hoy.plus({ days: 60 }).endOf('day').toISO(),\n  es_urgencia: esUrgencia,\n  modo: 'dias',\n} }];\n"
+      }
+    },
+    {
+      "id": "n107",
+      "name": "54a2 · Guardar Datos del Paciente (Nuevo)",
+      "notes": "Corre antes de buscar los días. Deja la fila limpia (sin restos de una cancelación o un cambio abandonado) y devuelve los datos que usa 54a.",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        -1600,
+        1220
+      ],
+      "parameters": {
+        "resource": "database",
+        "operation": "executeQuery",
+        "query": "INSERT INTO propuestas_pendientes (session_id, profesional_id, propuestas, datos_paciente)\nVALUES ($1, $2, '[]'::jsonb, $3::jsonb)\nON CONFLICT (session_id) DO UPDATE SET profesional_id = EXCLUDED.profesional_id, datos_paciente = EXCLUDED.datos_paciente, propuestas = EXCLUDED.propuestas,\n  etapa = NULL, ultimo_mensaje_id = NULL, turno_id_objetivo = NULL, accion_pendiente = NULL, turno_objetivo_fecha_hora = NULL, creado_en = now()\nRETURNING profesional_id, datos_paciente",
+        "options": {
+          "queryReplacement": "={{ [\n  $('04 · Extracción — Teléfono y Mensaje').first().json.telefono,\n  $('07 · Contexto — Profesionales Activos').first().json.id,\n  JSON.stringify($json.datos)\n] }}"
+        }
+      },
+      "credentials": {
+        "postgres": {
+          "name": "Postgres account"
+        }
+      }
+    },
+    {
+      "id": "n108",
+      "name": "54b · Preparar Rango — Ver Más Fechas",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -1340,
+        1220
+      ],
+      "parameters": {
+        "language": "javaScript",
+        "jsCode": "const hoy = DateTime.now().setZone('America/Argentina/Buenos_Aires');\nconst esUrgencia = ($json.datos_paciente && $json.datos_paciente.es_urgencia) === true;\nlet base = (esUrgencia ? hoy : hoy.plus({ days: 1 })).startOf('day');\nconst fechas = ($json.dias_previos || []).map(d => DateTime.fromISO(d.fecha, { zone: 'America/Argentina/Buenos_Aires' }));\nif (fechas.length > 0) base = fechas.reduce((a, b) => (a > b ? a : b)).plus({ days: 1 }).startOf('day');\n\nreturn [{ json: {\n  profesional_id: $json.profesional_id,\n  fecha_desde: base.toISO(),\n  fecha_hasta: DateTime.max(base, hoy.plus({ days: 60 })).endOf('day').toISO(),\n  es_urgencia: esUrgencia,\n  modo: 'dias',\n} }];\n"
+      }
+    },
+    {
+      "id": "n109",
+      "name": "54c · Preparar Rango — Ver Otros Días",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -1080,
+        1220
+      ],
+      "parameters": {
+        "language": "javaScript",
+        "jsCode": "// Llega desde 51 (botón «Ver otros días») o desde 57b3 (el día se quedó sin lugar).\n// En el segundo caso $json es la respuesta de WhatsApp y los datos se toman de la consulta anterior.\nconst previo = $json.profesional_id ? $json : (() => {\n  const c = $('57a · SF1 — Consultar Disponibilidad (Horarios)').first().json;\n  return { profesional_id: c.profesional_id, datos_paciente: { es_urgencia: c.es_urgencia === true } };\n})();\n// SF1 separa por hora exacta: urgente, dentro de las 24 horas; programado, a partir de las 24 horas.\nconst hoy = DateTime.now().setZone('America/Argentina/Buenos_Aires');\nconst esUrgencia = (previo.datos_paciente && previo.datos_paciente.es_urgencia) === true;\nconst inicial = (esUrgencia ? hoy : hoy.plus({ days: 1 })).startOf('day');\n\nreturn [{ json: {\n  profesional_id: previo.profesional_id,\n  fecha_desde: inicial.toISO(),\n  fecha_hasta: hoy.plus({ days: 60 }).endOf('day').toISO(),\n  es_urgencia: esUrgencia,\n  modo: 'dias',\n} }];\n"
+      }
+    },
+    {
+      "id": "n110",
+      "name": "55a · SF1 — Consultar Disponibilidad (Días)",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "onError": "continueErrorOutput",
+      "position": [
+        -820,
+        1220
+      ],
+      "parameters": {
+        "source": "database",
+        "workflowId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "REEMPLAZAR_ID_SF1",
+          "cachedResultName": "ClinicBot - SF1 Consultar Disponibilidad"
+        },
+        "mode": "once",
+        "options": {}
+      }
+    },
+    {
+      "id": "n111",
+      "name": "55b · Formatear — Lista de Días",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -560,
+        1220
+      ],
+      "parameters": {
+        "language": "javaScript",
+        "jsCode": "// Al retomar un paso, 51 manda un aviso que va arriba del mismo mensaje.\nconst conAviso = (p) => {\n  const a = $('51 · Decidir Ruta (sin IA)').first().json.aviso;\n  if (a) p.interactive.body.text = `${a}\\n\\n${p.interactive.body.text}`;\n  return p;\n};\nconst dias = $json.dias || [];\nconst telefono_envio = $('04 · Extracción — Teléfono y Mensaje').first().json.telefono_envio;\n\nfunction limitar(str, max) {\n  return str.length > max ? str.slice(0, max - 1) + '…' : str;\n}\n\nif (dias.length === 0) {\n  return [{ json: { hay_disponibilidad: false, telefono_envio, es_urgencia: $json.es_urgencia === true } }];\n}\n\nconst tituloFormatter = new Intl.DateTimeFormat('es-AR', {\n  weekday: 'short', day: 'numeric', month: 'numeric', timeZone: 'America/Argentina/Buenos_Aires',\n});\nconst horaFormatter = new Intl.DateTimeFormat('es-AR', {\n  hour: '2-digit', minute: '2-digit', hour12: false, timeZone: 'America/Argentina/Buenos_Aires',\n});\n\nconst rows = dias.map((d, i) => {\n  const fecha = new Date(d.fecha + 'T12:00:00-03:00');\n  // El primer día de la lista es el más próximo con disponibilidad -> 🟢, resto 📅.\n  const emoji = i === 0 ? '🟢' : '📅';\n  const titulo = limitar(`${emoji} ${tituloFormatter.format(fecha)}`, 24);\n  const horaInicio = horaFormatter.format(new Date(d.primer_horario));\n  const desc = limitar(`Desde las ${horaInicio}hs`, 72);\n  return { id: `dia_${d.fecha}`, title: titulo, description: desc };\n});\nif ($json.es_urgencia === true) rows.push({ id: 'menu_inicio', title: '↩️ Volver al menú' });\nelse if (dias.length < 9) rows.push(['ver_mas_fechas', 'repetir_dias'].includes($('51 · Decidir Ruta (sin IA)').first().json.ruta)\n  ? { id: 'ver_otros_dias', title: '↩️ Primeras fechas', description: 'No hay más fechas dentro de los próximos dos meses' }\n  : { id: 'menu_inicio', title: '↩️ Volver al menú' });\nelse rows.push({ id: 'ver_mas_fechas', title: limitar('➡️ Ver más fechas', 24), description: 'Se puede reservar hasta dos meses antes' });\n\nconst payload = {\n  messaging_product: 'whatsapp',\n  to: telefono_envio,\n  type: 'interactive',\n  interactive: {\n    type: 'list',\n    body: { text: $json.sin_24h\n      ? ($json.sin_24h === 'cerrado'\n        ? 'El consultorio atiende de lunes a viernes de 9 a 19 h y no abre en las próximas 24 horas.'\n        : 'Ya no quedan turnos en las próximas 24 horas.') + ' Estos son los primeros días con lugar. Elija uno para ver los horarios:'\n      : $json.es_urgencia === true ? 'Hay lugar dentro de las próximas 24 horas. Elija el día:' : 'Estos son los próximos días con horarios disponibles. Elija uno para ver los horarios:' },\n    action: { button: limitar('Ver días disponibles', 20), sections: [{ title: limitar('Días disponibles', 24), rows }] },\n  },\n};\n\nreturn [{ json: {\n  hay_disponibilidad: true,\n  payload_json: JSON.stringify(conAviso(payload)),\n  propuestas_json: JSON.stringify(dias),\n  pasa_a_programado: !!$json.sin_24h,\n  telefono_envio,\n} }];\n"
+      }
+    },
+    {
+      "id": "n112",
+      "name": "55b2 · ¿Hay Disponibilidad de Días?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        -300,
+        1220
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "c1",
+              "leftValue": "={{ $json.hay_disponibilidad }}",
+              "rightValue": "true",
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "n113",
+      "name": "55b3 · Fallback — Sin Disponibilidad de Días",
+      "type": "n8n-nodes-base.whatsApp",
+      "typeVersion": 1.1,
+      "onError": "continueRegularOutput",
+      "position": [
+        -40,
+        1220
+      ],
+      "parameters": {
+        "operation": "send",
+        "phoneNumberId": "={{ $('01b · Config — Número y Graph').first().json.phone_number_id }}",
+        "recipientPhoneNumber": "={{ $('04 · Extracción — Teléfono y Mensaje').first().json.telefono_envio }}",
+        "textBody": "={{ $('51 · Decidir Ruta (sin IA)').first().json.ruta === 'ver_mas_fechas' ? 'No hay más fechas con lugar dentro de los próximos dos meses. Puede elegir un día de la lista anterior.' : 'No encontramos horarios libres en los próximos dos meses. Escríbanos por aquí para volver al menú o llame al consultorio.' }}",
+        "additionalFields": {}
+      },
+      "credentials": {
+        "whatsAppApi": {
+          "name": "WhatsApp account"
+        }
+      }
+    },
+    {
+      "id": "n114",
+      "name": "55d · WhatsApp — Enviar Lista de Días",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "onError": "continueErrorOutput",
+      "position": [
+        -1600,
+        1440
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "=https://graph.facebook.com/{{ $('01b · Config — Número y Graph').first().json.graph_version }}/{{ $('01b · Config — Número y Graph').first().json.phone_number_id }}/messages",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "whatsAppApi",
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "={{ $json.payload_json }}",
+        "options": {}
+      },
+      "credentials": {
+        "whatsAppApi": {
+          "name": "WhatsApp account"
+        }
+      }
+    },
+    {
+      "id": "n115",
+      "name": "55e · Guardar Estado — Esperando Día",
+      "notes": "Si se pidió un turno en 24 horas y no había, los días ofrecidos ya son de consulta programada: se guarda es_urgencia = false.",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        -1340,
+        1440
+      ],
+      "parameters": {
+        "resource": "database",
+        "operation": "executeQuery",
+        "query": "UPDATE propuestas_pendientes SET propuestas = $2::jsonb, etapa = 'esperando_dia', ultimo_mensaje_id = $3,\n  datos_paciente = CASE WHEN $4::boolean THEN jsonb_set(datos_paciente, '{es_urgencia}', 'false'::jsonb) ELSE datos_paciente END\nWHERE session_id = $1",
+        "options": {
+          "queryReplacement": "={{ [\n  $('04 · Extracción — Teléfono y Mensaje').first().json.telefono,\n  $('55b · Formatear — Lista de Días').first().json.propuestas_json,\n  $json.messages?.[0]?.id,\n  String($('55b · Formatear — Lista de Días').first().json.pasa_a_programado)\n] }}"
+        }
+      },
+      "credentials": {
+        "postgres": {
+          "name": "Postgres account"
+        }
+      }
+    },
+    {
+      "id": "n116",
+      "name": "55f · Fallback — Error Envío Lista de Días",
+      "type": "n8n-nodes-base.whatsApp",
+      "typeVersion": 1.1,
+      "onError": "continueRegularOutput",
+      "position": [
+        -1080,
+        1440
+      ],
+      "parameters": {
+        "operation": "send",
+        "phoneNumberId": "={{ $('01b · Config — Número y Graph').first().json.phone_number_id }}",
+        "recipientPhoneNumber": "={{ $('04 · Extracción — Teléfono y Mensaje').first().json.telefono_envio }}",
+        "textBody": "Tuvimos un problema técnico al buscar los días. Escríbanos de nuevo en unos minutos o llame al consultorio.",
+        "additionalFields": {}
+      },
+      "credentials": {
+        "whatsAppApi": {
+          "name": "WhatsApp account"
+        }
+      }
+    },
+    {
+      "id": "n117",
+      "name": "55g · Alerta — Falla Envío Interactivo (Días)",
+      "type": "n8n-nodes-base.whatsApp",
+      "typeVersion": 1.1,
+      "position": [
+        -820,
+        1440
+      ],
+      "parameters": {
+        "operation": "send",
+        "phoneNumberId": "={{ $('01b · Config — Número y Graph').first().json.phone_number_id }}",
+        "recipientPhoneNumber": "=+54 11 0000 0000",
+        "textBody": "=⚠️ ClinicBot: falló el envío del List Message de días disponibles (HTTP a Graph API). Revisar ejecución.",
+        "additionalFields": {}
+      },
+      "credentials": {
+        "whatsAppApi": {
+          "name": "WhatsApp account"
+        }
+      }
+    },
+    {
+      "id": "n118",
+      "name": "56a · Preparar Día — Desde Selección",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -560,
+        1440
+      ],
+      "parameters": {
+        "language": "javaScript",
+        "jsCode": "const dia = DateTime.fromISO($json.fecha_elegida, { zone: 'America/Argentina/Buenos_Aires' }).startOf('day');\n\nreturn [{ json: {\n  profesional_id: $json.profesional_id,\n  fecha_desde: dia.toISO(),\n  fecha_hasta: dia.endOf('day').toISO(),\n  es_urgencia: ($json.datos_paciente && $json.datos_paciente.es_urgencia) === true,\n  modo: 'horas',\n  con_franjas: true,\n} }];\n"
+      }
+    },
+    {
+      "id": "n119",
+      "name": "56b · Preparar Día — Desde Elegir Otro",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -300,
+        1440
+      ],
+      "parameters": {
+        "language": "javaScript",
+        "jsCode": "const dia = DateTime.fromISO($json.elegida.inicio, { zone: 'America/Argentina/Buenos_Aires' }).startOf('day');\n\nreturn [{ json: {\n  profesional_id: $json.profesional_id,\n  fecha_desde: dia.toISO(),\n  fecha_hasta: dia.endOf('day').toISO(),\n  es_urgencia: ($json.datos_paciente && $json.datos_paciente.es_urgencia) === true,\n  modo: 'horas',\n  con_franjas: true,\n} }];\n"
+      }
+    },
+    {
+      "id": "n120",
+      "name": "57a · SF1 — Consultar Disponibilidad (Horarios)",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "onError": "continueErrorOutput",
+      "position": [
+        -40,
+        1440
+      ],
+      "parameters": {
+        "source": "database",
+        "workflowId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "REEMPLAZAR_ID_SF1",
+          "cachedResultName": "ClinicBot - SF1 Consultar Disponibilidad"
+        },
+        "mode": "once",
+        "options": {}
+      }
+    },
+    {
+      "id": "n121",
+      "name": "57b · Formatear — Lista de Horarios",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -1600,
+        1660
+      ],
+      "parameters": {
+        "language": "javaScript",
+        "jsCode": "// Al retomar un paso, 51 manda un aviso que va arriba del mismo mensaje.\nconst conAviso = (p) => {\n  const a = $('51 · Decidir Ruta (sin IA)').first().json.aviso;\n  if (a) p.interactive.body.text = `${a}\\n\\n${p.interactive.body.text}`;\n  return p;\n};\nconst propuestas = $json.propuestas || [];\nconst telefono_envio = $('04 · Extracción — Teléfono y Mensaje').first().json.telefono_envio;\n\nfunction limitar(str, max) {\n  return str.length > max ? str.slice(0, max - 1) + '…' : str;\n}\n\nconst franjas = $json.franjas || [];\nif (franjas.length > 0) {\n  const hf = new Intl.DateTimeFormat('es-AR', {\n    hour: '2-digit', minute: '2-digit', hour12: false, timeZone: 'America/Argentina/Buenos_Aires',\n  });\n  const filas = franjas.map((f, i) => ({\n    id: `franja_${i + 1}`,\n    title: limitar(`🕘 ${hf.format(new Date(f.desde))} a ${hf.format(new Date(f.hasta))}hs`, 24),\n    description: f.cantidad_libres === 1 ? '1 horario libre' : `${f.cantidad_libres} horarios libres`,\n  }));\n  filas.push({ id: 'ver_otros_dias', title: limitar('↩️ Ver otros días', 24), description: 'Volver a la lista de días' });\n  return [{ json: {\n    hay_disponibilidad: true,\n    etapa: 'esperando_franja',\n    payload_json: JSON.stringify(conAviso({\n      messaging_product: 'whatsapp',\n      to: telefono_envio,\n      type: 'interactive',\n      interactive: {\n        type: 'list',\n        body: { text: '¿En qué momento del día prefiere el turno?' },\n        action: { button: 'Ver franjas', sections: [{ title: 'Franjas con lugar', rows: filas }] },\n      },\n    })),\n    propuestas_json: JSON.stringify(franjas),\n    telefono_envio,\n  } }];\n}\n\nif (propuestas.length === 0) {\n  return [{ json: { hay_disponibilidad: false, telefono_envio } }];\n}\n\nconst horaFormatter = new Intl.DateTimeFormat('es-AR', {\n  hour: '2-digit', minute: '2-digit', hour12: false, timeZone: 'America/Argentina/Buenos_Aires',\n});\nconst horaNumFormatter = new Intl.DateTimeFormat('es-AR', {\n  hour: 'numeric', hourCycle: 'h23', timeZone: 'America/Argentina/Buenos_Aires',\n});\n\n// Franjas horarias del consultorio (atiende 09:00-19:00): mañana hasta las\n// 12, mediodía/tarde temprano de 12 a 17, tarde/noche de 17 en adelante.\nfunction emojiFranja(hora) {\n  const h = parseInt(horaNumFormatter.format(hora), 10);\n  if (h < 12) return '🌅';\n  if (h < 17) return '☀️';\n  return '🌆';\n}\n\nconst rows = propuestas.map((p, i) => {\n  const inicio = new Date(p.inicio);\n  const titulo = limitar(`${emojiFranja(inicio)} ${horaFormatter.format(inicio)}hs`, 24);\n  return { id: `hora_${i + 1}`, title: titulo };\n});\nrows.push({ id: 'ver_otros_dias', title: limitar('↩️ Ver otros días', 24), description: 'Volver a la lista de días' });\n\nconst payload = {\n  messaging_product: 'whatsapp',\n  to: telefono_envio,\n  type: 'interactive',\n  interactive: {\n    type: 'list',\n    body: { text: 'Estos son los horarios disponibles ese día. Elija uno:' },\n    action: { button: limitar('Ver horarios', 20), sections: [{ title: limitar('Horarios disponibles', 24), rows }] },\n  },\n};\n\nreturn [{ json: {\n  hay_disponibilidad: true,\n  etapa: 'esperando_horario',\n  payload_json: JSON.stringify(conAviso(payload)),\n  propuestas_json: JSON.stringify(propuestas),\n  telefono_envio,\n} }];\n"
+      }
+    },
+    {
+      "id": "n122",
+      "name": "57b2 · ¿Hay Disponibilidad de Horarios?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        -1340,
+        1660
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "c1",
+              "leftValue": "={{ $json.hay_disponibilidad }}",
+              "rightValue": "true",
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "n123",
+      "name": "57b3 · Fallback — Sin Disponibilidad de Horarios",
+      "type": "n8n-nodes-base.whatsApp",
+      "typeVersion": 1.1,
+      "onError": "continueRegularOutput",
+      "position": [
+        -1080,
+        1660
+      ],
+      "parameters": {
+        "operation": "send",
+        "phoneNumberId": "={{ $('01b · Config — Número y Graph').first().json.phone_number_id }}",
+        "recipientPhoneNumber": "={{ $('04 · Extracción — Teléfono y Mensaje').first().json.telefono_envio }}",
+        "textBody": "Ese día ya no tiene horarios libres. Le muestro otros días.",
+        "additionalFields": {}
+      },
+      "credentials": {
+        "whatsAppApi": {
+          "name": "WhatsApp account"
+        }
+      }
+    },
+    {
+      "id": "n124",
+      "name": "57d · WhatsApp — Enviar Lista de Horarios",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "onError": "continueErrorOutput",
+      "position": [
+        -820,
+        1660
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "=https://graph.facebook.com/{{ $('01b · Config — Número y Graph').first().json.graph_version }}/{{ $('01b · Config — Número y Graph').first().json.phone_number_id }}/messages",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "whatsAppApi",
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "={{ $json.payload_json }}",
+        "options": {}
+      },
+      "credentials": {
+        "whatsAppApi": {
+          "name": "WhatsApp account"
+        }
+      }
+    },
+    {
+      "id": "n125",
+      "name": "57e · Guardar Estado — Esperando Horario",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        -560,
+        1660
+      ],
+      "parameters": {
+        "resource": "database",
+        "operation": "executeQuery",
+        "query": "UPDATE propuestas_pendientes SET propuestas = $2::jsonb, etapa = $4, ultimo_mensaje_id = $3 WHERE session_id = $1",
+        "options": {
+          "queryReplacement": "={{ $('04 · Extracción — Teléfono y Mensaje').first().json.telefono }},{{ $('57b · Formatear — Lista de Horarios').first().json.propuestas_json }},{{ $json.messages?.[0]?.id }},{{ $('57b · Formatear — Lista de Horarios').first().json.etapa }}"
+        }
+      },
+      "credentials": {
+        "postgres": {
+          "name": "Postgres account"
+        }
+      }
+    },
+    {
+      "id": "n126",
+      "name": "57f · Fallback — Error Envío Lista de Horarios",
+      "type": "n8n-nodes-base.whatsApp",
+      "typeVersion": 1.1,
+      "onError": "continueRegularOutput",
+      "position": [
+        -300,
+        1660
+      ],
+      "parameters": {
+        "operation": "send",
+        "phoneNumberId": "={{ $('01b · Config — Número y Graph').first().json.phone_number_id }}",
+        "recipientPhoneNumber": "={{ $('04 · Extracción — Teléfono y Mensaje').first().json.telefono_envio }}",
+        "textBody": "Tuvimos un problema técnico al buscar los horarios. Escríbanos de nuevo en unos minutos o llame al consultorio.",
+        "additionalFields": {}
+      },
+      "credentials": {
+        "whatsAppApi": {
+          "name": "WhatsApp account"
+        }
+      }
+    },
+    {
+      "id": "n127",
+      "name": "57g · Alerta — Falla Envío Interactivo (Horarios)",
+      "type": "n8n-nodes-base.whatsApp",
+      "typeVersion": 1.1,
+      "position": [
+        -40,
+        1660
+      ],
+      "parameters": {
+        "operation": "send",
+        "phoneNumberId": "={{ $('01b · Config — Número y Graph').first().json.phone_number_id }}",
+        "recipientPhoneNumber": "=+54 11 0000 0000",
+        "textBody": "=⚠️ ClinicBot: falló el envío del List Message de horarios (HTTP a Graph API). Revisar ejecución.",
+        "additionalFields": {}
+      },
+      "credentials": {
+        "whatsAppApi": {
+          "name": "WhatsApp account"
+        }
+      }
+    },
+    {
+      "id": "n128",
+      "name": "58a · Formatear — Botones de Confirmación",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -1600,
+        1880
+      ],
+      "parameters": {
+        "language": "javaScript",
+        "jsCode": "// Al retomar un paso, 51 manda un aviso que va arriba del mismo mensaje.\nconst conAviso = (p) => {\n  const a = $('51 · Decidir Ruta (sin IA)').first().json.aviso;\n  if (a) p.interactive.body.text = `${a}\\n\\n${p.interactive.body.text}`;\n  return p;\n};\nconst accionPendiente = $json.accion_pendiente || null;\nconst telefono_envio = $('04 · Extracción — Teléfono y Mensaje').first().json.telefono_envio;\n\nfunction limitar(str, max) {\n  return str.length > max ? str.slice(0, max - 1) + '…' : str;\n}\n\n// hour12:false: sin esto Intl da formato 12hs con \"a. m./p. m.\", que queda mal\n// concatenado con \"hs\" (ej. \"10:40 a. m.hs\") -- mismo detalle ya corregido en\n// los formateadores de listas de días/horarios, acá no se había tocado todavía.\nconst fechaHoraFormatter = new Intl.DateTimeFormat('es-AR', {\n  weekday: 'long', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit', hour12: false,\n  timeZone: 'America/Argentina/Buenos_Aires',\n});\n\nlet cuerpo;\nlet botonConfirmar = '✅ Confirmar turno';\nlet botonDeclinar = { id: 'elegir_otro', title: '↩️ Otro horario' };\nlet propuestasParaGuardar = [];\n\nif (accionPendiente === 'cancelar') {\n  const fechaOriginal = fechaHoraFormatter.format(new Date($json.turno_objetivo_fecha_hora));\n  cuerpo = 'Confirmamos la cancelación de este turno:\\n\\n' +\n    `🗓️ ${fechaOriginal}hs\\n\\n` +\n    '¿Confirmamos la cancelación?';\n  botonConfirmar = '✅ Sí, cancelar';\n  botonDeclinar = { id: 'no_cancelar', title: '↩️ Mantener turno' };\n} else {\n  const dp = $json.datos_paciente || {};\n  const slot = $json.slot_elegido;\n  const fechaTexto = fechaHoraFormatter.format(new Date(slot.inicio));\n  propuestasParaGuardar = [slot];\n\n  if (accionPendiente === 'reprogramar') {\n    const fechaOriginalTexto = fechaHoraFormatter.format(new Date($json.turno_objetivo_fecha_hora));\n    cuerpo = 'Confirmamos el cambio de horario:\\n\\n' +\n      `🗓️ Turno actual: ${fechaOriginalTexto}hs\\n` +\n      `➡️ Nuevo turno: ${fechaTexto}hs\\n\\n` +\n      '¿Confirmamos?';\n  } else {\n    cuerpo = 'Confirmamos estos datos para el turno:\\n\\n' +\n      `🗓️ ${fechaTexto}hs\\n` +\n      `🙋 ${dp.nombre || '(sin nombre)'}\\n` +\n      `📋 ${dp.motivo || '(sin motivo)'}\\n` +\n      `💳 ${dp.obra_social || '(sin obra social)'}${dp.es_urgencia ? '\\n⏱️ Consulta urgente (dentro de las 24 horas)' : ''}\\n\\n` +\n      '¿Confirmamos?';\n  }\n}\n\nconst payload = {\n  messaging_product: 'whatsapp',\n  to: telefono_envio,\n  type: 'interactive',\n  interactive: {\n    type: 'button',\n    body: { text: limitar(cuerpo, 1024) },\n    action: {\n      buttons: [\n        { type: 'reply', reply: { id: 'confirmar', title: limitar(botonConfirmar, 20) } },\n        { type: 'reply', reply: { id: botonDeclinar.id, title: limitar(botonDeclinar.title, 20) } },\n      ],\n    },\n  },\n};\n\nreturn [{ json: {\n  payload_json: JSON.stringify(conAviso(payload)),\n  propuestas_json: JSON.stringify(propuestasParaGuardar),\n  telefono_envio,\n} }];\n"
+      }
+    },
+    {
+      "id": "n129",
+      "name": "58c · WhatsApp — Enviar Botones de Confirmación",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "onError": "continueErrorOutput",
+      "position": [
+        -1340,
+        1880
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "=https://graph.facebook.com/{{ $('01b · Config — Número y Graph').first().json.graph_version }}/{{ $('01b · Config — Número y Graph').first().json.phone_number_id }}/messages",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "whatsAppApi",
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "={{ $json.payload_json }}",
+        "options": {}
+      },
+      "credentials": {
+        "whatsAppApi": {
+          "name": "WhatsApp account"
+        }
+      }
+    },
+    {
+      "id": "n130",
+      "name": "58e · Guardar Estado — Esperando Confirmación",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        -1080,
+        1880
+      ],
+      "parameters": {
+        "resource": "database",
+        "operation": "executeQuery",
+        "query": "UPDATE propuestas_pendientes SET propuestas = $2::jsonb, etapa = 'esperando_confirmacion', ultimo_mensaje_id = $3 WHERE session_id = $1",
+        "options": {
+          "queryReplacement": "={{ $('04 · Extracción — Teléfono y Mensaje').first().json.telefono }},{{ $('58a · Formatear — Botones de Confirmación').first().json.propuestas_json }},{{ $json.messages?.[0]?.id }}"
+        }
+      },
+      "credentials": {
+        "postgres": {
+          "name": "Postgres account"
+        }
+      }
+    },
+    {
+      "id": "n131",
+      "name": "58f · Fallback — Error Envío Confirmación",
+      "type": "n8n-nodes-base.whatsApp",
+      "typeVersion": 1.1,
+      "position": [
+        -820,
+        1880
+      ],
+      "parameters": {
+        "operation": "send",
+        "phoneNumberId": "={{ $('01b · Config — Número y Graph').first().json.phone_number_id }}",
+        "recipientPhoneNumber": "={{ $('04 · Extracción — Teléfono y Mensaje').first().json.telefono_envio }}",
+        "textBody": "Tuvimos un problema técnico y el turno todavía no está confirmado. Escríbanos de nuevo en unos minutos o llame al consultorio.",
+        "additionalFields": {}
+      },
+      "credentials": {
+        "whatsAppApi": {
+          "name": "WhatsApp account"
+        }
+      }
+    },
+    {
+      "id": "n132",
+      "name": "58g · Alerta — Falla Envío Interactivo (Confirmación)",
+      "type": "n8n-nodes-base.whatsApp",
+      "typeVersion": 1.1,
+      "position": [
+        -560,
+        1880
+      ],
+      "parameters": {
+        "operation": "send",
+        "phoneNumberId": "={{ $('01b · Config — Número y Graph').first().json.phone_number_id }}",
+        "recipientPhoneNumber": "=+54 11 0000 0000",
+        "textBody": "=⚠️ ClinicBot: falló el envío de los Reply Buttons de confirmación (HTTP a Graph API). Revisar ejecución.",
+        "additionalFields": {}
+      },
+      "credentials": {
+        "whatsAppApi": {
+          "name": "WhatsApp account"
+        }
+      }
+    },
+    {
+      "id": "n133",
+      "name": "59a · Guard Anti Doble-Tap",
+      "notes": "alwaysOutputData=true: si otra ejecución concurrente ya cambió etapa (doble-tap o redelivery), esta UPDATE no encuentra fila y devuelve 0 filas -- alwaysOutputData asegura que igual llegue 1 item vacío a 59b en vez de cortar la ejecución en silencio.",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "alwaysOutputData": true,
+      "position": [
+        -300,
+        1880
+      ],
+      "parameters": {
+        "resource": "database",
+        "operation": "executeQuery",
+        "query": "UPDATE propuestas_pendientes SET etapa = 'procesando' WHERE session_id = $1 AND etapa = 'esperando_confirmacion' RETURNING profesional_id, datos_paciente, propuestas, turno_id_objetivo, accion_pendiente",
+        "options": {
+          "queryReplacement": "={{ $('04 · Extracción — Teléfono y Mensaje').first().json.telefono }}"
+        }
+      },
+      "credentials": {
+        "postgres": {
+          "name": "Postgres account"
+        }
+      }
+    },
+    {
+      "id": "n134",
+      "name": "59b · ¿Guard OK?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        -40,
+        1880
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "c1",
+              "leftValue": "={{ $json.profesional_id }}",
+              "rightValue": "",
+              "operator": {
+                "type": "any",
+                "operation": "exists"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "n135",
+      "name": "59c · Fallback — Ya Procesado",
+      "type": "n8n-nodes-base.whatsApp",
+      "typeVersion": 1.1,
+      "position": [
+        -1600,
+        2100
+      ],
+      "parameters": {
+        "operation": "send",
+        "phoneNumberId": "={{ $('01b · Config — Número y Graph').first().json.phone_number_id }}",
+        "recipientPhoneNumber": "={{ $('04 · Extracción — Teléfono y Mensaje').first().json.telefono_envio }}",
+        "textBody": "Su pedido ya se está procesando. En un momento le llega la respuesta.",
+        "additionalFields": {}
+      },
+      "credentials": {
+        "whatsAppApi": {
+          "name": "WhatsApp account"
+        }
+      }
+    },
+    {
+      "id": "n136",
+      "name": "59d · Preparar Input — SF2 (Interactivo)",
+      "notes": "Arma la entrada de SF2.",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        -1340,
+        2100
+      ],
+      "parameters": {
+        "mode": "manual",
+        "assignments": {
+          "assignments": [
+            {
+              "id": "a0",
+              "name": "profesional_id",
+              "value": "={{ $json.profesional_id }}",
+              "type": "number"
+            },
+            {
+              "id": "a1",
+              "name": "paciente_nombre",
+              "value": "={{ $json.datos_paciente.nombre }}",
+              "type": "string"
+            },
+            {
+              "id": "a2",
+              "name": "paciente_whatsapp",
+              "value": "={{ $('04 · Extracción — Teléfono y Mensaje').first().json.telefono }}",
+              "type": "string"
+            },
+            {
+              "id": "a3",
+              "name": "motivo",
+              "value": "={{ $json.datos_paciente.motivo }}",
+              "type": "string"
+            },
+            {
+              "id": "a4",
+              "name": "obra_social",
+              "value": "={{ $json.datos_paciente.obra_social }}",
+              "type": "string"
+            },
+            {
+              "id": "a5",
+              "name": "es_urgencia",
+              "value": "={{ $json.datos_paciente.es_urgencia === true }}",
+              "type": "boolean"
+            },
+            {
+              "id": "a6",
+              "name": "fecha_hora_inicio",
+              "value": "={{ $json.propuestas[0].inicio }}",
+              "type": "string"
+            },
+            {
+              "id": "a7",
+              "name": "fecha_hora_fin",
+              "value": "={{ $json.propuestas[0].fin }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "n137",
+      "name": "29c · Limpiar Estado de Reserva",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        -1080,
+        2100
+      ],
+      "parameters": {
+        "resource": "database",
+        "operation": "executeQuery",
+        "query": "UPDATE propuestas_pendientes SET etapa = NULL, datos_paciente = NULL, ultimo_mensaje_id = NULL, propuestas = '[]'::jsonb, turno_id_objetivo = NULL, accion_pendiente = NULL, turno_objetivo_fecha_hora = NULL WHERE session_id = $1",
+        "options": {
+          "queryReplacement": "={{ $('04 · Extracción — Teléfono y Mensaje').first().json.telefono }}"
+        }
+      },
+      "credentials": {
+        "postgres": {
+          "name": "Postgres account"
+        }
+      }
+    },
+    {
+      "id": "n139",
+      "name": "30c · Limpiar Estado de Reserva (Error SF2)",
+      "notes": "Si SF2 falla después del guard anti doble-tap (59a dejó etapa='procesando'), hay que liberar la sesión -- si no, el paciente queda permanentemente trabado sin poder reintentar confirmar.",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        -560,
+        2100
+      ],
+      "parameters": {
+        "resource": "database",
+        "operation": "executeQuery",
+        "query": "UPDATE propuestas_pendientes SET etapa = NULL, datos_paciente = NULL, ultimo_mensaje_id = NULL, propuestas = '[]'::jsonb, turno_id_objetivo = NULL, accion_pendiente = NULL, turno_objetivo_fecha_hora = NULL WHERE session_id = $1",
+        "options": {
+          "queryReplacement": "={{ $('04 · Extracción — Teléfono y Mensaje').first().json.telefono }}"
+        }
+      },
+      "credentials": {
+        "postgres": {
+          "name": "Postgres account"
+        }
+      }
+    },
+    {
+      "id": "n205",
+      "name": "63 · Gestionar Turno — Cargar Turnos Activos",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -300,
+        2400
+      ],
+      "parameters": {
+        "language": "javaScript",
+        "jsCode": "// 08 tiene alwaysOutputData: sin turnos llega un item vacío, que se filtra.\nconst turnos = $('08 · Contexto — Turnos Activos del Paciente').all().map(i => i.json).filter(t => t && t.id != null);\nconst accion = $('51 · Decidir Ruta (sin IA)').first().json.accion;\nif (!['cancelar', 'reprogramar'].includes(accion)) throw new Error('63: acción inválida');\nconst categoria = turnos.length === 0 ? 'ninguno' : (turnos.length === 1 ? 'uno' : 'varios');\nreturn [{ json: { telefono: $('04 · Extracción — Teléfono y Mensaje').first().json.telefono, accion, turnos, categoria } }];\n"
+      }
+    },
+    {
+      "id": "n206",
+      "name": "64 · Switch — ¿Cuántos Turnos Activos?",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.4,
+      "position": [
+        -40,
+        2400
+      ],
+      "parameters": {
+        "mode": "rules",
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "loose",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "c1",
+                    "leftValue": "={{ $json.categoria }}",
+                    "rightValue": "ninguno",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "ninguno"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "loose",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "c1",
+                    "leftValue": "={{ $json.categoria }}",
+                    "rightValue": "uno",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "uno"
+            }
+          ]
+        },
+        "options": {
+          "fallbackOutput": "extra",
+          "renameFallbackOutput": "varios"
+        }
+      }
+    },
+    {
+      "id": "n207",
+      "name": "65 · Fallback — Sin Turnos Activos",
+      "type": "n8n-nodes-base.whatsApp",
+      "typeVersion": 1.1,
+      "position": [
+        -1600,
+        2620
+      ],
+      "parameters": {
+        "operation": "send",
+        "phoneNumberId": "={{ $('01b · Config — Número y Graph').first().json.phone_number_id }}",
+        "recipientPhoneNumber": "={{ $('04 · Extracción — Teléfono y Mensaje').first().json.telefono_envio }}",
+        "textBody": "={{ 'No tiene turnos próximos para ' + ($json.accion === 'cancelar' ? 'cancelar' : 'cambiar') + '. Escríbanos por aquí para volver al menú.' }}",
+        "additionalFields": {}
+      },
+      "credentials": {
+        "whatsAppApi": {
+          "name": "WhatsApp account"
+        }
+      }
+    },
+    {
+      "id": "n208",
+      "name": "66 · Preparar Auto-Selección (Turno Único)",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -1340,
+        2620
+      ],
+      "parameters": {
+        "language": "javaScript",
+        "jsCode": "const turno = $json.turnos[0];\n\nreturn [{ json: {\n  telefono: $json.telefono,\n  turno_id_objetivo: turno.id,\n  profesional_id: turno.profesional_id,\n  turno_objetivo_fecha_hora: turno.fecha_hora_inicio,\n  accion_pendiente: $json.accion,\n} }];\n"
+      }
+    },
+    {
+      "id": "n209",
+      "name": "74 · Formatear — Lista de Turnos",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -1080,
+        2620
+      ],
+      "parameters": {
+        "language": "javaScript",
+        "jsCode": "// Al retomar un paso, 51 manda un aviso que va arriba del mismo mensaje.\nconst conAviso = (p) => {\n  const a = $('51 · Decidir Ruta (sin IA)').first().json.aviso;\n  if (a) p.interactive.body.text = `${a}\\n\\n${p.interactive.body.text}`;\n  return p;\n};\nconst turnos = $json.turnos;\nconst accion = $json.accion;\nconst telefono_envio = $('04 · Extracción — Teléfono y Mensaje').first().json.telefono_envio;\n\nfunction limitar(str, max) {\n  return str.length > max ? str.slice(0, max - 1) + '…' : str;\n}\n\nconst tituloFormatter = new Intl.DateTimeFormat('es-AR', {\n  weekday: 'short', day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false,\n  timeZone: 'America/Argentina/Buenos_Aires',\n});\n\nconst rows = turnos.map((t, i) => {\n  const fecha = new Date(t.fecha_hora_inicio);\n  const titulo = limitar(tituloFormatter.format(fecha), 24);\n  return { id: `turno_${i + 1}`, title: titulo };\n});\n\nconst verbo = accion === 'cancelar' ? 'cancelar' : 'cambiar';\nconst payload = {\n  messaging_product: 'whatsapp',\n  to: telefono_envio,\n  type: 'interactive',\n  interactive: {\n    type: 'list',\n    body: { text: `Tiene más de un turno. ¿Cuál quiere ${verbo}?` },\n    action: { button: limitar('Ver mis turnos', 20), sections: [{ title: limitar('Turnos activos', 24), rows }] },\n  },\n};\n\nreturn [{ json: {\n  payload_json: JSON.stringify(conAviso(payload)),\n  turnos_json: JSON.stringify(turnos),\n  accion_pendiente: accion,\n  telefono_envio,\n} }];\n"
+      }
+    },
+    {
+      "id": "n210",
+      "name": "75 · WhatsApp — Enviar Lista de Turnos",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "onError": "continueErrorOutput",
+      "position": [
+        -820,
+        2620
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "=https://graph.facebook.com/{{ $('01b · Config — Número y Graph').first().json.graph_version }}/{{ $('01b · Config — Número y Graph').first().json.phone_number_id }}/messages",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "whatsAppApi",
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "={{ $json.payload_json }}",
+        "options": {}
+      },
+      "credentials": {
+        "whatsAppApi": {
+          "name": "WhatsApp account"
+        }
+      }
+    },
+    {
+      "id": "n211",
+      "name": "76 · Guardar Estado — Esperando Turno",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        -560,
+        2620
+      ],
+      "parameters": {
+        "resource": "database",
+        "operation": "executeQuery",
+        "query": "INSERT INTO propuestas_pendientes (session_id, propuestas, etapa, accion_pendiente, ultimo_mensaje_id)\nVALUES ($1, $2::jsonb, 'esperando_turno', $3, $4)\nON CONFLICT (session_id) DO UPDATE SET propuestas = EXCLUDED.propuestas, etapa = EXCLUDED.etapa, accion_pendiente = EXCLUDED.accion_pendiente, ultimo_mensaje_id = EXCLUDED.ultimo_mensaje_id",
+        "options": {
+          "queryReplacement": "={{ $('04 · Extracción — Teléfono y Mensaje').first().json.telefono }},{{ $('74 · Formatear — Lista de Turnos').first().json.turnos_json }},{{ $('74 · Formatear — Lista de Turnos').first().json.accion_pendiente }},{{ $json.messages?.[0]?.id }}"
+        }
+      },
+      "credentials": {
+        "postgres": {
+          "name": "Postgres account"
+        }
+      }
+    },
+    {
+      "id": "n212",
+      "name": "77 · Fallback — Error Envío Lista Turnos",
+      "type": "n8n-nodes-base.whatsApp",
+      "typeVersion": 1.1,
+      "position": [
+        -300,
+        2620
+      ],
+      "parameters": {
+        "operation": "send",
+        "phoneNumberId": "={{ $('01b · Config — Número y Graph').first().json.phone_number_id }}",
+        "recipientPhoneNumber": "={{ $('04 · Extracción — Teléfono y Mensaje').first().json.telefono_envio }}",
+        "textBody": "Tuvimos un problema técnico al buscar sus turnos. Escríbanos de nuevo en unos minutos o llame al consultorio.",
+        "additionalFields": {}
+      },
+      "credentials": {
+        "whatsAppApi": {
+          "name": "WhatsApp account"
+        }
+      }
+    },
+    {
+      "id": "n213",
+      "name": "78 · Alerta — Falla Envío Interactivo (Turnos)",
+      "type": "n8n-nodes-base.whatsApp",
+      "typeVersion": 1.1,
+      "position": [
+        -40,
+        2620
+      ],
+      "parameters": {
+        "operation": "send",
+        "phoneNumberId": "={{ $('01b · Config — Número y Graph').first().json.phone_number_id }}",
+        "recipientPhoneNumber": "=+54 11 0000 0000",
+        "textBody": "=⚠️ ClinicBot: falló el envío del List Message de turnos activos (HTTP a Graph API). Revisar ejecución.",
+        "additionalFields": {}
+      },
+      "credentials": {
+        "whatsAppApi": {
+          "name": "WhatsApp account"
+        }
+      }
+    },
+    {
+      "id": "n214",
+      "name": "67 · Guardar Turno Objetivo",
+      "notes": "Corre antes de 68 y le devuelve los datos (RETURNING). Antes corría en paralelo y podía pisar la etapa que guardan 55e o 58e.",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        -1600,
+        2840
+      ],
+      "parameters": {
+        "resource": "database",
+        "operation": "executeQuery",
+        "query": "INSERT INTO propuestas_pendientes (session_id, turno_id_objetivo, accion_pendiente, turno_objetivo_fecha_hora, propuestas, profesional_id)\nVALUES ($1, $2, $3, $4, '[]'::jsonb, $5)\nON CONFLICT (session_id) DO UPDATE SET turno_id_objetivo = EXCLUDED.turno_id_objetivo, accion_pendiente = EXCLUDED.accion_pendiente,\n  turno_objetivo_fecha_hora = EXCLUDED.turno_objetivo_fecha_hora, profesional_id = COALESCE(EXCLUDED.profesional_id, propuestas_pendientes.profesional_id),\n  propuestas = EXCLUDED.propuestas, etapa = NULL, datos_paciente = NULL, ultimo_mensaje_id = NULL, creado_en = now()\nRETURNING turno_id_objetivo, accion_pendiente, turno_objetivo_fecha_hora, profesional_id",
+        "options": {
+          "queryReplacement": "={{ [\n  $('04 · Extracción — Teléfono y Mensaje').first().json.telefono,\n  $json.turno_id_objetivo,\n  $json.accion_pendiente,\n  $json.turno_objetivo_fecha_hora,\n  $json.profesional_id\n] }}"
+        }
+      },
+      "credentials": {
+        "postgres": {
+          "name": "Postgres account"
+        }
+      }
+    },
+    {
+      "id": "n215",
+      "name": "68 · ¿Acción a Realizar?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        -1340,
+        2840
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "c1",
+              "leftValue": "={{ $json.accion_pendiente }}",
+              "rightValue": "reprogramar",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "n216",
+      "name": "69 · Preparar Rango — Reprogramar (Desde Identificación)",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -1080,
+        2840
+      ],
+      "parameters": {
+        "language": "javaScript",
+        "jsCode": "const hoy = DateTime.now().setZone('America/Argentina/Buenos_Aires');\nconst fechaDesde = hoy.plus({ days: 1 }).startOf('day');\nconst fechaHasta = hoy.plus({ days: 60 }).endOf('day');\n\n// NO referenciar el nodo 07 acá: en la ruta interactiva (tap en la lista de turnos)\n// 07 nunca corre. profesional_id viene del propio turno (08 -> 66 / 51).\nconst profesionalId = $json.profesional_id;\nif (!profesionalId) throw new Error('69: falta profesional_id en el input (ni 51 ni 66 lo trajeron)');\n\n// turno_id_objetivo/accion_pendiente ya quedaron guardados en propuestas_pendientes\n// por el nodo paralelo (67 · Guardar Turno Objetivo) -- no hace falta cargarlos\n// de nuevo acá, el próximo tap los va a releer frescos desde 50.\nreturn [{ json: {\n  profesional_id: profesionalId,\n  fecha_desde: fechaDesde.toISO(),\n  fecha_hasta: fechaHasta.toISO(),\n  es_urgencia: false,\n  modo: 'dias',\n} }];\n"
+      }
+    },
+    {
+      "id": "n217",
+      "name": "71 · Fallback — Cancelación Abortada",
+      "type": "n8n-nodes-base.whatsApp",
+      "typeVersion": 1.1,
+      "position": [
+        -820,
+        2840
+      ],
+      "parameters": {
+        "operation": "send",
+        "phoneNumberId": "={{ $('01b · Config — Número y Graph').first().json.phone_number_id }}",
+        "recipientPhoneNumber": "={{ $('04 · Extracción — Teléfono y Mensaje').first().json.telefono_envio }}",
+        "textBody": "Entendido, su turno sigue en pie. Si necesita algo más, escríbanos por aquí.",
+        "additionalFields": {}
+      },
+      "credentials": {
+        "whatsAppApi": {
+          "name": "WhatsApp account"
+        }
+      }
+    },
+    {
+      "id": "n218",
+      "name": "71b · Limpiar Estado (Cancelación Abortada)",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        -560,
+        2840
+      ],
+      "parameters": {
+        "resource": "database",
+        "operation": "executeQuery",
+        "query": "UPDATE propuestas_pendientes SET etapa = NULL, datos_paciente = NULL, ultimo_mensaje_id = NULL, propuestas = '[]'::jsonb, turno_id_objetivo = NULL, accion_pendiente = NULL, turno_objetivo_fecha_hora = NULL WHERE session_id = $1",
+        "options": {
+          "queryReplacement": "={{ $('04 · Extracción — Teléfono y Mensaje').first().json.telefono }}"
+        }
+      },
+      "credentials": {
+        "postgres": {
+          "name": "Postgres account"
+        }
+      }
+    },
+    {
+      "id": "n219",
+      "name": "59b2 · ¿Qué Acción Confirmar?",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.4,
+      "position": [
+        -300,
+        2840
+      ],
+      "parameters": {
+        "mode": "rules",
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "loose",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "c1",
+                    "leftValue": "={{ $json.accion_pendiente }}",
+                    "rightValue": "reprogramar",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "reprogramar"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "loose",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "c1",
+                    "leftValue": "={{ $json.accion_pendiente }}",
+                    "rightValue": "cancelar",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "cancelar"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "loose",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "fcf86a0c-851a-4938-928f-63cb4def4b92",
+                    "leftValue": "={{ $json.accion_pendiente == null }}",
+                    "rightValue": "",
+                    "operator": {
+                      "type": "boolean",
+                      "operation": "true",
+                      "singleValue": true
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "alta"
+            }
+          ]
+        },
+        "options": {
+          "fallbackOutput": "extra",
+          "renameFallbackOutput": "desconocida"
+        }
+      }
+    },
+    {
+      "id": "n220",
+      "name": "59d-repro · Preparar Input — SF3 (Reprogramar, Interactivo)",
+      "notes": "Arma la entrada de SF3 para reprogramar.",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        -40,
+        2840
+      ],
+      "parameters": {
+        "mode": "manual",
+        "assignments": {
+          "assignments": [
+            {
+              "id": "a0",
+              "name": "accion",
+              "value": "reprogramar",
+              "type": "string"
+            },
+            {
+              "id": "a1",
+              "name": "turno_id",
+              "value": "={{ $json.turno_id_objetivo }}",
+              "type": "number"
+            },
+            {
+              "id": "a2",
+              "name": "nueva_fecha_hora_inicio",
+              "value": "={{ $json.propuestas[0].inicio }}",
+              "type": "string"
+            },
+            {
+              "id": "a3",
+              "name": "nueva_fecha_hora_fin",
+              "value": "={{ $json.propuestas[0].fin }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "n221",
+      "name": "59d-cancelar · Preparar Input — SF3 (Cancelar, Interactivo)",
+      "notes": "Arma la entrada de SF3 para cancelar.",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        -1600,
+        3060
+      ],
+      "parameters": {
+        "mode": "manual",
+        "assignments": {
+          "assignments": [
+            {
+              "id": "a0",
+              "name": "accion",
+              "value": "cancelar",
+              "type": "string"
+            },
+            {
+              "id": "a1",
+              "name": "turno_id",
+              "value": "={{ $json.turno_id_objetivo }}",
+              "type": "number"
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "n222",
+      "name": "35c · Limpiar Estado de Reserva (Cancelado)",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        -1340,
+        3060
+      ],
+      "parameters": {
+        "resource": "database",
+        "operation": "executeQuery",
+        "query": "UPDATE propuestas_pendientes SET etapa = NULL, datos_paciente = NULL, ultimo_mensaje_id = NULL, propuestas = '[]'::jsonb, turno_id_objetivo = NULL, accion_pendiente = NULL, turno_objetivo_fecha_hora = NULL WHERE session_id = $1",
+        "options": {
+          "queryReplacement": "={{ $('04 · Extracción — Teléfono y Mensaje').first().json.telefono }}"
+        }
+      },
+      "credentials": {
+        "postgres": {
+          "name": "Postgres account"
+        }
+      }
+    },
+    {
+      "id": "n223",
+      "name": "41c · Limpiar Estado de Reserva (Reprogramado)",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        -1080,
+        3060
+      ],
+      "parameters": {
+        "resource": "database",
+        "operation": "executeQuery",
+        "query": "UPDATE propuestas_pendientes SET etapa = NULL, datos_paciente = NULL, ultimo_mensaje_id = NULL, propuestas = '[]'::jsonb, turno_id_objetivo = NULL, accion_pendiente = NULL, turno_objetivo_fecha_hora = NULL WHERE session_id = $1",
+        "options": {
+          "queryReplacement": "={{ $('04 · Extracción — Teléfono y Mensaje').first().json.telefono }}"
+        }
+      },
+      "credentials": {
+        "postgres": {
+          "name": "Postgres account"
+        }
+      }
+    },
+    {
+      "id": "n224",
+      "name": "36f · Limpiar Estado de Reserva (Error SF3 Cancelar)",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        -820,
+        3060
+      ],
+      "parameters": {
+        "resource": "database",
+        "operation": "executeQuery",
+        "query": "UPDATE propuestas_pendientes SET etapa = NULL, datos_paciente = NULL, ultimo_mensaje_id = NULL, propuestas = '[]'::jsonb, turno_id_objetivo = NULL, accion_pendiente = NULL, turno_objetivo_fecha_hora = NULL WHERE session_id = $1",
+        "options": {
+          "queryReplacement": "={{ $('04 · Extracción — Teléfono y Mensaje').first().json.telefono }}"
+        }
+      },
+      "credentials": {
+        "postgres": {
+          "name": "Postgres account"
+        }
+      }
+    },
+    {
+      "id": "n225",
+      "name": "42c · Limpiar Estado de Reserva (Error SF3 Reprogramar)",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        -560,
+        3060
+      ],
+      "parameters": {
+        "resource": "database",
+        "operation": "executeQuery",
+        "query": "UPDATE propuestas_pendientes SET etapa = NULL, datos_paciente = NULL, ultimo_mensaje_id = NULL, propuestas = '[]'::jsonb, turno_id_objetivo = NULL, accion_pendiente = NULL, turno_objetivo_fecha_hora = NULL WHERE session_id = $1",
+        "options": {
+          "queryReplacement": "={{ $('04 · Extracción — Teléfono y Mensaje').first().json.telefono }}"
+        }
+      },
+      "credentials": {
+        "postgres": {
+          "name": "Postgres account"
+        }
+      }
+    },
+    {
+      "id": "n93168465",
+      "name": "04r · ¿Falló Algún Borrado en Calendar?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        -140,
+        860
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "c1",
+              "leftValue": "={{ $json.hay_errores_calendar }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "n4405cbfe",
+      "name": "04s · Alerta — Falla Borrado Calendar (Reset)",
+      "type": "n8n-nodes-base.whatsApp",
+      "typeVersion": 1.1,
+      "onError": "continueRegularOutput",
+      "position": [
+        20,
+        860
+      ],
+      "parameters": {
+        "operation": "send",
+        "phoneNumberId": "={{ $('01b · Config — Número y Graph').first().json.phone_number_id }}",
+        "recipientPhoneNumber": "=+54 11 0000 0000",
+        "textBody": "={{ $json.alerta_texto }}",
+        "additionalFields": {}
+      },
+      "credentials": {
+        "whatsAppApi": {
+          "name": "WhatsApp account"
+        }
+      }
+    },
+    {
+      "id": "095beda5-fae3-46d2-8f50-aa0f9d40e112",
+      "name": "04a · ¿Falta Teléfono?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        -1010,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "c1",
+              "leftValue": "={{ $('04 · Extracción — Teléfono y Mensaje').first().json.telefono == null || String($('04 · Extracción — Teléfono y Mensaje').first().json.telefono).trim() === '' }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "8f51c9f6-05c3-4584-830c-3a1c3eb9a65c",
+      "name": "04a2 · Alerta — Usuario sin Teléfono",
+      "type": "n8n-nodes-base.whatsApp",
+      "typeVersion": 1.1,
+      "position": [
+        -790,
+        -160
+      ],
+      "parameters": {
+        "operation": "send",
+        "phoneNumberId": "={{ $('01b · Config — Número y Graph').first().json.phone_number_id }}",
+        "recipientPhoneNumber": "=+54 11 0000 0000",
+        "textBody": "=⚠️ ClinicBot — Mensaje de un usuario sin teléfono; responder manualmente.\nBSUID: {{ $('04 · Extracción — Teléfono y Mensaje').first().json.bsuid ?? 'no informado' }}",
+        "additionalFields": {}
+      },
+      "credentials": {
+        "whatsAppApi": {
+          "name": "WhatsApp account"
+        }
+      }
+    },
+    {
+      "id": "e6e0938c-4bc8-4554-a6fb-cf887f8e7ba7",
+      "name": "04a3 · Alerta por Correo — Usuario sin Teléfono",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.2,
+      "onError": "continueRegularOutput",
+      "position": [
+        -790,
+        0
+      ],
+      "parameters": {
+        "sendTo": "alertas@example.com",
+        "subject": "=⚠️ ClinicBot — Mensaje de un usuario sin teléfono",
+        "emailType": "text",
+        "message": "=⚠️ ClinicBot — Mensaje de un usuario sin teléfono; responder manualmente.\nBSUID: {{ $('04 · Extracción — Teléfono y Mensaje').first().json.bsuid ?? 'no informado' }}",
+        "options": {
+          "appendAttribution": false
+        }
+      },
+      "credentials": {
+        "gmailOAuth2": {
+          "name": "Gmail account"
+        }
+      }
+    },
+    {
+      "id": "333f31c6-0ec8-462b-9ed0-eb27bb2a7f60",
+      "name": "01b · Config — Número y Graph",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        -1600,
+        300
+      ],
+      "parameters": {
+        "mode": "manual",
+        "includeOtherFields": true,
+        "include": "all",
+        "options": {},
+        "assignments": {
+          "assignments": [
+            {
+              "id": "cfg1",
+              "name": "graph_version",
+              "type": "string",
+              "value": "v25.0"
+            },
+            {
+              "id": "cfg2",
+              "name": "phone_number_id",
+              "type": "string",
+              "value": "={{ String($json.metadata?.phone_number_id ?? '') }}"
+            },
+            {
+              "id": "cfg3",
+              "name": "numeros_bot_permitidos",
+              "type": "array",
+              "value": "={{ [\"000000000000000\"] }}"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "7176df50-fb12-42cd-952c-3694ab23bd56",
+      "name": "01c · ¿Número del Bot Válido y Permitido?",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.4,
+      "position": [
+        -1360,
+        300
+      ],
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "loose",
+                  "version": 2
+                },
+                "combinator": "and",
+                "conditions": [
+                  {
+                    "id": "78370489-634f-4373-9c3a-91677da9b69e",
+                    "leftValue": "={{ !/^\\d+$/.test($('01b · Config — Número y Graph').first().json.phone_number_id) }}",
+                    "rightValue": "",
+                    "operator": {
+                      "type": "boolean",
+                      "operation": "true",
+                      "singleValue": true
+                    }
+                  }
+                ]
+              },
+              "renameOutput": true,
+              "outputKey": "id_invalido"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "loose",
+                  "version": 2
+                },
+                "combinator": "and",
+                "conditions": [
+                  {
+                    "id": "230e2eeb-c09f-43fb-8de2-39fc04efa7b1",
+                    "leftValue": "={{ $('01b · Config — Número y Graph').first().json.numeros_bot_permitidos.map(String).includes($('01b · Config — Número y Graph').first().json.phone_number_id) }}",
+                    "rightValue": "",
+                    "operator": {
+                      "type": "boolean",
+                      "operation": "true",
+                      "singleValue": true
+                    }
+                  }
+                ]
+              },
+              "renameOutput": true,
+              "outputKey": "permitido"
+            }
+          ]
+        },
+        "options": {
+          "fallbackOutput": "extra",
+          "renameFallbackOutput": "no_permitido"
+        }
+      }
+    },
+    {
+      "id": "4097b3bc-9c6e-426a-85f5-8c4f1c358070",
+      "name": "01d · Alerta por Correo — phone_number_id Inválido",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.2,
+      "position": [
+        -1120,
+        560
+      ],
+      "parameters": {
+        "sendTo": "alertas@example.com",
+        "subject": "=⚠️ ClinicBot — Mensaje de WhatsApp sin phone_number_id válido",
+        "emailType": "text",
+        "message": "=⚠️ ClinicBot recibió un mensaje de WhatsApp sin metadata.phone_number_id válido. No se respondió al paciente ni se usó ningún número por defecto. Ejecución n8n: {{ $execution.id }}",
+        "options": {
+          "appendAttribution": false
+        }
+      },
+      "credentials": {
+        "gmailOAuth2": {
+          "name": "Gmail account"
+        }
+      }
+    },
+    {
+      "id": "f95ff333-62e4-4bcd-b659-b9f6b1c55634",
+      "name": "01e · End — Número del Bot No Permitido",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [
+        -1120,
+        760
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "8a7c930f-071f-4467-9ccf-1334b045bac9",
+      "name": "59e · Fallback — Acción No Reconocida",
+      "type": "n8n-nodes-base.whatsApp",
+      "typeVersion": 1.1,
+      "position": [
+        -60,
+        3140
+      ],
+      "parameters": {
+        "operation": "send",
+        "phoneNumberId": "={{ $('01b · Config — Número y Graph').first().json.phone_number_id }}",
+        "recipientPhoneNumber": "={{ $('04 · Extracción — Teléfono y Mensaje').first().json.telefono_envio }}",
+        "textBody": "No pudimos completar esta operación y no se realizó ningún cambio en sus turnos. Por favor, intente nuevamente; si persiste, puede llamarnos al 11 0000-0000.",
+        "additionalFields": {}
+      },
+      "credentials": {
+        "whatsAppApi": {
+          "name": "WhatsApp account"
+        }
+      }
+    },
+    {
+      "id": "95527642-c92e-4ec4-a3f1-5e8d6258e2d7",
+      "name": "59f · Alerta — Acción Pendiente Desconocida",
+      "type": "n8n-nodes-base.whatsApp",
+      "typeVersion": 1.1,
+      "position": [
+        -60,
+        3340
+      ],
+      "parameters": {
+        "operation": "send",
+        "phoneNumberId": "={{ $('01b · Config — Número y Graph').first().json.phone_number_id }}",
+        "recipientPhoneNumber": "=+54 11 0000 0000",
+        "textBody": "=⚠️ ClinicBot — 59b2 recibió accion_pendiente no reconocida ({{ typeof $json.accion_pendiente }}:{{ String($json.accion_pendiente).replace(/[^A-Za-z_]/g, '').slice(0, 20) }}). No se ejecutó ninguna acción (ni alta, ni cancelación, ni reprogramación). Ejecución: {{ $execution.id }}",
+        "additionalFields": {}
+      },
+      "credentials": {
+        "whatsAppApi": {
+          "name": "WhatsApp account"
+        }
+      }
+    },
+    {
+      "id": "6a12f04e-2fb5-4c45-8863-f69d1db2c819",
+      "name": "59g · Limpiar Estado (Acción Desconocida)",
+      "notes": "Libera la sesión para que el paciente no quede trabado.",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        -60,
+        3540
+      ],
+      "parameters": {
+        "resource": "database",
+        "operation": "executeQuery",
+        "query": "UPDATE propuestas_pendientes SET etapa = NULL, datos_paciente = NULL, ultimo_mensaje_id = NULL, propuestas = '[]'::jsonb, turno_id_objetivo = NULL, accion_pendiente = NULL, turno_objetivo_fecha_hora = NULL WHERE session_id = $1",
+        "options": {
+          "queryReplacement": "={{ $('04 · Extracción — Teléfono y Mensaje').first().json.telefono }}"
+        }
+      },
+      "credentials": {
+        "postgres": {
+          "name": "Postgres account"
+        }
+      }
+    },
+    {
+      "id": "93a93ef8-293a-4227-81fd-c0c2c52d9a65",
+      "name": "56c · Preparar Día — Horario Recién Ocupado",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -560,
+        2140
+      ],
+      "parameters": {
+        "language": "javaScript",
+        "jsCode": "// Entrada: salida de SF2 o SF3 con resultado 'horario_ocupado'.\nconst dia = DateTime.fromISO($json.fecha_hora_inicio, { zone: 'America/Argentina/Buenos_Aires' }).startOf('day');\nif (!dia.isValid || !$json.profesional_id) throw new Error('56c: faltan datos del horario ocupado');\nreturn [{ json: {\n  profesional_id: $json.profesional_id,\n  fecha_desde: dia.toISO(),\n  fecha_hasta: dia.endOf('day').toISO(),\n  es_urgencia: $json.es_urgencia === true,\n  modo: 'horas',\n  con_franjas: true,\n} }];\n"
+      }
+    },
+    {
+      "id": "28720c31-b710-47ff-9ee5-29869e182995",
+      "name": "56d · Preparar Día — Desde Franja",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -560,
+        1940
+      ],
+      "parameters": {
+        "language": "javaScript",
+        "jsCode": "const dia = DateTime.fromISO($json.franja_elegida.fecha, { zone: 'America/Argentina/Buenos_Aires' }).startOf('day');\n\nreturn [{ json: {\n  profesional_id: $json.profesional_id,\n  fecha_desde: dia.toISO(),\n  fecha_hasta: dia.endOf('day').toISO(),\n  es_urgencia: ($json.datos_paciente && $json.datos_paciente.es_urgencia) === true,\n  modo: 'horas',\n  con_franjas: true,\n  franja: $json.franja_elegida.franja,\n} }];\n"
+      }
+    },
+    {
+      "id": "b2ee96bf-663c-422a-a5e0-d138d15ba6bc",
+      "name": "56e · Aviso — Horario Recién Ocupado",
+      "type": "n8n-nodes-base.whatsApp",
+      "typeVersion": 1.1,
+      "onError": "continueRegularOutput",
+      "position": [
+        -320,
+        1280
+      ],
+      "parameters": {
+        "operation": "send",
+        "phoneNumberId": "={{ $('01b · Config — Número y Graph').first().json.phone_number_id }}",
+        "recipientPhoneNumber": "={{ $('04 · Extracción — Teléfono y Mensaje').first().json.telefono_envio }}",
+        "textBody": "Ese horario se acaba de ocupar. Le muestro lo que sigue libre ese día.",
+        "additionalFields": {}
+      },
+      "credentials": {
+        "whatsAppApi": {
+          "name": "WhatsApp account"
+        }
+      }
+    },
+    {
+      "id": "c157c290-b3f9-4b7f-9c5a-17fdf04cd73e",
+      "name": "26b · ¿Horario Recién Ocupado? (Alta)",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1460,
+        -100
+      ],
+      "parameters": {
+        "options": {},
+        "conditions": {
+          "combinator": "and",
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "c1",
+              "leftValue": "={{ $json.resultado }}",
+              "rightValue": "horario_ocupado",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "aae5206e-2fe2-4089-9cad-e9d9b9444537",
+      "name": "38b · ¿Horario Recién Ocupado? (Reprogramar)",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1460,
+        540
+      ],
+      "parameters": {
+        "options": {},
+        "conditions": {
+          "combinator": "and",
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "c1",
+              "leftValue": "={{ $json.resultado }}",
+              "rightValue": "horario_ocupado",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "7771607e-4e2a-4151-9d16-02b06bb8a633",
+      "name": "57h · Liberar Sesión si Quedó en Procesando",
+      "notes": "Solo actúa si la etapa sigue en 'procesando' (59a) porque no se pudo mostrar una lista nueva. En los demás casos no cambia nada.",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        -60,
+        1660
+      ],
+      "parameters": {
+        "resource": "database",
+        "operation": "executeQuery",
+        "query": "UPDATE propuestas_pendientes SET etapa = NULL, datos_paciente = NULL, ultimo_mensaje_id = NULL, propuestas = '[]'::jsonb, turno_id_objetivo = NULL, accion_pendiente = NULL, turno_objetivo_fecha_hora = NULL WHERE session_id = $1 AND etapa = 'procesando'",
+        "options": {
+          "queryReplacement": "={{ $('04 · Extracción — Teléfono y Mensaje').first().json.telefono }}"
+        }
+      },
+      "credentials": {
+        "postgres": {
+          "name": "Postgres account"
+        }
+      }
+    },
+    {
+      "id": "175d05f6-0a13-462b-a7be-626efbb4c299",
+      "name": "53 · Armar Mensaje del Paso",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -560,
+        640
+      ],
+      "parameters": {
+        "language": "javaScript",
+        "jsCode": "// Arma el mensaje de cada paso (textos fijos, en borrador hasta que los valide el Dr. Ejemplo).\n// Salida: payload_json para 80 y, si el paso espera una respuesta, el estado que guarda 82.\nconst { paso, datos = {}, aviso } = $json;\nconst p = $('07 · Contexto — Profesionales Activos').first().json || {};\nconst to = $('04 · Extracción — Teléfono y Mensaje').first().json.telefono_envio;\n\nconst limitar = (s, n) => (s.length > n ? s.slice(0, n - 1) + '…' : s);\nconst pesos = v => (Number(v) > 0 ? '$' + String(Math.round(Number(v))).replace(/\\B(?=(\\d{3})+(?!\\d))/g, '.') : null);\nconst lista = a => (a.length > 1 ? a.slice(0, -1).join(', ') + ' y ' + a[a.length - 1] : a.join(''));\nconst coberturas = (Array.isArray(p.obras_sociales) ? p.obras_sociales : []).filter(Boolean).slice(0, 7);\nconst telefono = p.telefono_consultorio || null;\nconst EMERGENCIA = 'llame al 107 o al 911, o vaya a la guardia más cercana';\nconst MOTIVOS = ['Consulta cardiológica', 'Control de presión', 'Electrocardiograma', 'Doppler cardíaco',\n  'Doppler de carótidas', 'Holter de 24 horas', 'Apto físico', 'Órdenes de laboratorio', 'Otro motivo'];\n\nconst B = {\n  inicio: ['menu_inicio', '↩️ Volver al menú'],\n  sacar: ['menu_sacar', '🗓️ Sacar un turno'],\n  urgencia: ['menu_urgencia', '🚨 Tengo urgencia'],\n};\nconst botones = (texto, bs) => ({ type: 'interactive', interactive: {\n  type: 'button', body: { text: texto },\n  action: { buttons: bs.map(([id, title]) => ({ type: 'reply', reply: { id, title: limitar(title, 20) } })) },\n} });\nconst filas = (texto, boton, titulo, fs) => ({ type: 'interactive', interactive: {\n  type: 'list', body: { text: texto },\n  action: { button: limitar(boton, 20), sections: [{ title: limitar(titulo, 24),\n    rows: fs.map(([id, title, description]) => ({ id, title: limitar(title, 24), ...(description ? { description: limitar(description, 72) } : {}) })) }] },\n} });\n\nlet m;\nlet estado = null; // null = no toca lo guardado: el paciente puede seguir con lo que estaba eligiendo\nconst guardar = (etapa, propuestas = []) => { estado = { etapa, propuestas }; };\n\nswitch (paso) {\n  case 'menu':\n    m = botones('Hola, soy el asistente automático del Dr. Ejemplo. ¿Qué necesita?',\n      [B.sacar, ['menu_opciones', '📋 Más opciones'], B.urgencia]);\n    break;\n  case 'opciones':\n    m = filas('Elija una opción de la lista:', 'Ver opciones', 'Opciones', [\n      ['menu_cambiar', 'Cambiar un turno', 'Pasar su turno a otro día u horario'],\n      ['menu_cancelar', 'Cancelar un turno'],\n      ['menu_precios', 'Precios y coberturas'],\n      ['menu_lugar', 'Dirección y horarios'],\n      ['menu_contacto', 'Otra consulta', 'Cómo comunicarse con el consultorio'],\n      ['menu_urgencia', '🚨 Tengo una urgencia'],\n      ['menu_inicio', '↩️ Volver al menú'],\n    ]);\n    break;\n  case 'urgencia':\n    m = botones(`🚨 Si tiene dolor u opresión en el pecho, falta de aire, un desmayo, o de pronto no puede hablar o mover un lado del cuerpo, *${EMERGENCIA}*.\\n\\nNo espere una respuesta por este chat.`, [B.inicio]);\n    break;\n  case 'precios': {\n    const r = pesos(p.valor_consulta), u = pesos(p.valor_consulta_urgencia);\n    m = botones([\n      coberturas.length ? `Coberturas que se atienden: ${lista(coberturas)}.` : null,\n      r ? `Consulta particular: ${r}.` : null,\n      u ? `Consulta particular urgente (dentro de las 24 horas): ${u}, valor final.` : null,\n    ].filter(Boolean).join('\\n') || 'Consulte los valores con el consultorio.', [B.sacar, B.inicio]);\n    break;\n  }\n  case 'lugar':\n    m = botones(`${p.direccion ? `📍 ${p.direccion}\\n\\n` : ''}🕘 Lunes a viernes, de 9 a 19 h, con turno.`, [B.sacar, B.inicio]);\n    break;\n  case 'contacto':\n    m = botones(telefono ? `Para otras consultas, comuníquese con el consultorio al ${telefono}, de lunes a viernes de 9 a 19 h.`\n      : 'Para otras consultas, comuníquese con el consultorio de lunes a viernes de 9 a 19 h.', [B.inicio]);\n    break;\n  case 'archivo':\n    m = { type: 'text', text: { body: 'Recibimos su archivo. Gracias.\\n\\nSi es una urgencia, llame al 107 o al 911.' } };\n    break;\n  case 'cortesia':\n    m = { type: 'text', text: { body: 'De nada. Si necesita algo más, escríbanos y verá las opciones.' } };\n    break;\n  case 'confirmar_nombre':\n    m = botones(`¿El turno es a nombre de *${datos.nombre_propuesto}*?`, [['nombre_ok', '✅ Sí'], ['nombre_otro', 'Usar otro nombre'], B.inicio]);\n    guardar('esperando_nombre');\n    break;\n  case 'pedir_nombre':\n    m = { type: 'text', text: { body: 'Escriba el nombre y el apellido de la persona que se va a atender, sin otros datos.\\n\\nPor ejemplo: María Pérez' } };\n    guardar('esperando_nombre');\n    break;\n  case 'cobertura':\n    m = filas('¿Qué cobertura tiene?', 'Elegir cobertura', 'Coberturas', [\n      ...coberturas.map((c, i) => [`cob_${i + 1}`, c]),\n      ['cob_particular', 'Particular', 'Sin obra social'],\n      ['cob_otra', 'Otra cobertura'],\n    ]);\n    guardar('esperando_cobertura', coberturas);\n    break;\n  case 'otra_cobertura': {\n    const r = pesos(p.valor_consulta);\n    m = botones(`${coberturas.length ? `El consultorio atiende por ${lista(coberturas)}. ` : ''}Con otra cobertura, la consulta es particular${r ? ` (${r})` : ''}. ¿Quiere seguir?`,\n      [['cob_particular', 'Seguir particular'], B.inicio]);\n    guardar('esperando_cobertura', coberturas);\n    break;\n  }\n  case 'motivo':\n    m = filas('¿Cuál es el motivo de la consulta?', 'Elegir motivo', 'Motivos', MOTIVOS.map((x, i) => [`motivo_${i + 1}`, x]));\n    guardar('esperando_motivo', MOTIVOS);\n    break;\n  case 'urgente_o_programado': {\n    const r = pesos(p.valor_consulta), u = pesos(p.valor_consulta_urgencia);\n    const particular = datos.obra_social === 'Particular' && r && u;\n    m = botones('¿Para cuándo necesita el turno?\\n\\n' +\n      `*En 24 horas:* consulta urgente, si queda lugar${particular ? ` (${u})` : ''}.\\n` +\n      `*Más adelante:* consulta programada, a partir de las 24 horas${particular ? ` (${r})` : ''}.`,\n      [['tipo_urgente', '⏱️ En 24 horas'], ['tipo_programado', '🗓️ Más adelante'], B.inicio]);\n    guardar('esperando_tipo');\n    break;\n  }\n  default:\n    throw new Error(`53: paso desconocido (${paso})`);\n}\n\nif (aviso) {\n  if (m.type === 'text') m.text.body = `${aviso}\\n\\n${m.text.body}`;\n  else m.interactive.body.text = `${aviso}\\n\\n${m.interactive.body.text}`;\n}\nreturn [{ json: {\n  payload_json: JSON.stringify({ messaging_product: 'whatsapp', to, ...m }),\n  guardar: estado !== null,\n  etapa: estado?.etapa ?? null,\n  propuestas_json: JSON.stringify(estado?.propuestas ?? []),\n  datos_json: JSON.stringify(datos),\n} }];\n"
+      }
+    },
+    {
+      "id": "55a4ccbd-0299-4e46-8551-3a17a9b8d7ed",
+      "name": "80 · WhatsApp — Enviar Paso",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "onError": "continueErrorOutput",
+      "position": [
+        -300,
+        640
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "=https://graph.facebook.com/{{ $('01b · Config — Número y Graph').first().json.graph_version }}/{{ $('01b · Config — Número y Graph').first().json.phone_number_id }}/messages",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "whatsAppApi",
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "={{ $json.payload_json }}",
+        "options": {}
+      },
+      "credentials": {
+        "whatsAppApi": {
+          "name": "WhatsApp account"
+        }
+      }
+    },
+    {
+      "id": "67f89e9f-a4f3-4904-9b46-35067d553ae8",
+      "name": "81 · ¿Hay Estado que Guardar?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        -40,
+        640
+      ],
+      "parameters": {
+        "options": {},
+        "conditions": {
+          "combinator": "and",
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "c1",
+              "leftValue": "={{ $('53 · Armar Mensaje del Paso').first().json.guardar }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "285a23b2-98c9-4093-9569-dca71e15b3f0",
+      "name": "82 · Guardar Paso",
+      "notes": "Los parámetros van como arreglo: separados por comas, n8n parte los textos que contienen comas. Limpia lo que haya quedado de una cancelación o un cambio abandonado.",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        220,
+        640
+      ],
+      "parameters": {
+        "resource": "database",
+        "operation": "executeQuery",
+        "query": "INSERT INTO propuestas_pendientes (session_id, profesional_id, propuestas, etapa, datos_paciente, ultimo_mensaje_id)\nVALUES ($1, $2, $3::jsonb, $4, $5::jsonb, $6)\nON CONFLICT (session_id) DO UPDATE SET profesional_id = EXCLUDED.profesional_id, propuestas = EXCLUDED.propuestas, etapa = EXCLUDED.etapa,\n  datos_paciente = EXCLUDED.datos_paciente, ultimo_mensaje_id = EXCLUDED.ultimo_mensaje_id,\n  turno_id_objetivo = NULL, accion_pendiente = NULL, turno_objetivo_fecha_hora = NULL, creado_en = now()",
+        "options": {
+          "queryReplacement": "={{ [\n  $('04 · Extracción — Teléfono y Mensaje').first().json.telefono,\n  $('07 · Contexto — Profesionales Activos').first().json.id,\n  $('53 · Armar Mensaje del Paso').first().json.propuestas_json,\n  $('53 · Armar Mensaje del Paso').first().json.etapa,\n  $('53 · Armar Mensaje del Paso').first().json.datos_json,\n  $json.messages[0].id\n] }}"
+        }
+      },
+      "credentials": {
+        "postgres": {
+          "name": "Postgres account"
+        }
+      }
+    },
+    {
+      "id": "8c2d5bec-5f40-41e9-9ef8-6c7713e09245",
+      "name": "83 · Fallback — Error al Enviar Paso",
+      "type": "n8n-nodes-base.whatsApp",
+      "typeVersion": 1.1,
+      "position": [
+        -40,
+        500
+      ],
+      "parameters": {
+        "operation": "send",
+        "phoneNumberId": "={{ $('01b · Config — Número y Graph').first().json.phone_number_id }}",
+        "recipientPhoneNumber": "={{ $('04 · Extracción — Teléfono y Mensaje').first().json.telefono_envio }}",
+        "textBody": "={{ $('53 · Armar Mensaje del Paso').first().json.payload_json.includes('107') ? 'Si tiene dolor en el pecho, falta de aire o se desmayó, llame al 107 o al 911. ' : '' }}Tuvimos un problema técnico. Escríbanos de nuevo en unos minutos o llame al consultorio.",
+        "additionalFields": {}
+      },
+      "credentials": {
+        "whatsAppApi": {
+          "name": "WhatsApp account"
+        }
+      }
+    },
+    {
+      "id": "4b873073-4973-4eb7-b550-73e59f451c0d",
+      "name": "83b · Alerta — Falla Envío de Paso",
+      "type": "n8n-nodes-base.whatsApp",
+      "typeVersion": 1.1,
+      "position": [
+        220,
+        500
+      ],
+      "parameters": {
+        "operation": "send",
+        "phoneNumberId": "={{ $('01b · Config — Número y Graph').first().json.phone_number_id }}",
+        "recipientPhoneNumber": "=+54 11 0000 0000",
+        "textBody": "=⚠️ ClinicBot: falló el envío de un paso del menú (HTTP a Graph API). Revisar ejecución.",
+        "additionalFields": {}
+      },
+      "credentials": {
+        "whatsAppApi": {
+          "name": "WhatsApp account"
+        }
+      }
+    },
+    {
+      "id": "55741f2b-0755-4045-a558-58187b90c44d",
+      "name": "84 · Alerta — Urgencia",
+      "type": "n8n-nodes-base.whatsApp",
+      "typeVersion": 1.1,
+      "onError": "continueRegularOutput",
+      "position": [
+        -560,
+        780
+      ],
+      "parameters": {
+        "operation": "send",
+        "phoneNumberId": "={{ $('01b · Config — Número y Graph').first().json.phone_number_id }}",
+        "recipientPhoneNumber": "=+54 11 0000 0000",
+        "textBody": "=🚨 ClinicBot — Un paciente indicó una urgencia ({{ $('51 · Decidir Ruta (sin IA)').first().json.origen }}).\nWhatsApp: +{{ $('04 · Extracción — Teléfono y Mensaje').first().json.telefono }}\nEl bot le indicó que llame al 107 o al 911. Conviene comunicarse con el paciente.",
+        "additionalFields": {}
+      },
+      "credentials": {
+        "whatsAppApi": {
+          "name": "WhatsApp account"
+        }
+      }
+    },
+    {
+      "id": "da7b2d05-a801-454e-86f7-3b7d4ac2d12f",
+      "name": "85 · Alerta por Correo — Urgencia",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.2,
+      "onError": "continueRegularOutput",
+      "position": [
+        -560,
+        900
+      ],
+      "parameters": {
+        "sendTo": "alertas@example.com",
+        "subject": "=🚨 ClinicBot — Un paciente indicó una urgencia",
+        "emailType": "text",
+        "message": "=🚨 ClinicBot — Un paciente indicó una urgencia ({{ $('51 · Decidir Ruta (sin IA)').first().json.origen }}).\nWhatsApp: +{{ $('04 · Extracción — Teléfono y Mensaje').first().json.telefono }}\nEl bot le indicó que llame al 107 o al 911. Conviene comunicarse con el paciente.",
+        "options": {
+          "appendAttribution": false
+        }
+      },
+      "credentials": {
+        "gmailOAuth2": {
+          "name": "Gmail account"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "01 · Trigger — WhatsApp Entrante": {
+      "main": [
+        [
+          {
+            "node": "02 · Filtro — Mensaje Válido",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "02 · Filtro — Mensaje Válido": {
+      "main": [
+        [
+          {
+            "node": "01b · Config — Número y Graph",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "03 · End — Nada que Responder",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "04 · Extracción — Teléfono y Mensaje": {
+      "main": [
+        [
+          {
+            "node": "04a · ¿Falta Teléfono?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "07 · Contexto — Profesionales Activos": {
+      "main": [
+        [
+          {
+            "node": "50 · Cargar Estado de la Conversación",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "08 · Contexto — Turnos Activos del Paciente": {
+      "main": [
+        [
+          {
+            "node": "63 · Gestionar Turno — Cargar Turnos Activos",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "26 · SF2 — Crear Evento de Turno": {
+      "main": [
+        [
+          {
+            "node": "26b · ¿Horario Recién Ocupado? (Alta)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "30 · Fallback — Error al Crear Turno",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "30b · Alerta — Falla SF2",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "30c · Limpiar Estado de Reserva (Error SF2)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "27 · Formatear — Turno Confirmado": {
+      "main": [
+        [
+          {
+            "node": "29c · Limpiar Estado de Reserva",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "32 · SF3 — Cancelar Turno": {
+      "main": [
+        [
+          {
+            "node": "33 · Formatear — Turno Cancelado",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "36 · Fallback — Error al Cancelar",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "36b · Alerta — Falla SF3 (Cancelar)",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "36f · Limpiar Estado de Reserva (Error SF3 Cancelar)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "33 · Formatear — Turno Cancelado": {
+      "main": [
+        [
+          {
+            "node": "35c · Limpiar Estado de Reserva (Cancelado)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "38 · SF3 — Reprogramar Turno": {
+      "main": [
+        [
+          {
+            "node": "38b · ¿Horario Recién Ocupado? (Reprogramar)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "42 · Fallback — Error al Reprogramar",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "43 · Alerta — Falla SF3 (Reprogramar)",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "42c · Limpiar Estado de Reserva (Error SF3 Reprogramar)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "39 · Formatear — Turno Reprogramado": {
+      "main": [
+        [
+          {
+            "node": "41c · Limpiar Estado de Reserva (Reprogramado)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "04b · ¿Es Comando /reset Autorizado?": {
+      "main": [
+        [
+          {
+            "node": "04k · Reset Manual — Buscar Turnos con Evento",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "07 · Contexto — Profesionales Activos",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "04k · Reset Manual — Buscar Turnos con Evento": {
+      "main": [
+        [
+          {
+            "node": "04l · ¿Hay Turnos con Evento?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "04l · ¿Hay Turnos con Evento?": {
+      "main": [
+        [
+          {
+            "node": "04m · Reset Manual — Borrar Evento de Calendar",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "04q · Reset Manual — Consolidar",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "04m · Reset Manual — Borrar Evento de Calendar": {
+      "main": [
+        [
+          {
+            "node": "04q · Reset Manual — Consolidar",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "04q · Reset Manual — Consolidar": {
+      "main": [
+        [
+          {
+            "node": "04n · Reset Manual — Borrar Propuestas Pendientes",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "04r · ¿Falló Algún Borrado en Calendar?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "04n · Reset Manual — Borrar Propuestas Pendientes": {
+      "main": [
+        [
+          {
+            "node": "04o · Reset Manual — Desvincular Turnos",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "04o · Reset Manual — Desvincular Turnos": {
+      "main": [
+        [
+          {
+            "node": "04p · Reset Manual — Borrar Turnos",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "04p · Reset Manual — Borrar Turnos": {
+      "main": [
+        [
+          {
+            "node": "04d · Confirmar Reset al Tester",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "54a · Preparar Rango Inicial — Lista de Días": {
+      "main": [
+        [
+          {
+            "node": "55a · SF1 — Consultar Disponibilidad (Días)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "54b · Preparar Rango — Ver Más Fechas": {
+      "main": [
+        [
+          {
+            "node": "55a · SF1 — Consultar Disponibilidad (Días)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "54c · Preparar Rango — Ver Otros Días": {
+      "main": [
+        [
+          {
+            "node": "55a · SF1 — Consultar Disponibilidad (Días)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "55a · SF1 — Consultar Disponibilidad (Días)": {
+      "main": [
+        [
+          {
+            "node": "55b · Formatear — Lista de Días",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "55f · Fallback — Error Envío Lista de Días",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "55g · Alerta — Falla Envío Interactivo (Días)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "55b · Formatear — Lista de Días": {
+      "main": [
+        [
+          {
+            "node": "55b2 · ¿Hay Disponibilidad de Días?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "55b2 · ¿Hay Disponibilidad de Días?": {
+      "main": [
+        [
+          {
+            "node": "55d · WhatsApp — Enviar Lista de Días",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "55b3 · Fallback — Sin Disponibilidad de Días",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "55d · WhatsApp — Enviar Lista de Días": {
+      "main": [
+        [
+          {
+            "node": "55e · Guardar Estado — Esperando Día",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "55f · Fallback — Error Envío Lista de Días",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "55g · Alerta — Falla Envío Interactivo (Días)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "56a · Preparar Día — Desde Selección": {
+      "main": [
+        [
+          {
+            "node": "57a · SF1 — Consultar Disponibilidad (Horarios)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "56b · Preparar Día — Desde Elegir Otro": {
+      "main": [
+        [
+          {
+            "node": "57a · SF1 — Consultar Disponibilidad (Horarios)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "57a · SF1 — Consultar Disponibilidad (Horarios)": {
+      "main": [
+        [
+          {
+            "node": "57b · Formatear — Lista de Horarios",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "57f · Fallback — Error Envío Lista de Horarios",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "57g · Alerta — Falla Envío Interactivo (Horarios)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "57b · Formatear — Lista de Horarios": {
+      "main": [
+        [
+          {
+            "node": "57b2 · ¿Hay Disponibilidad de Horarios?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "57b2 · ¿Hay Disponibilidad de Horarios?": {
+      "main": [
+        [
+          {
+            "node": "57d · WhatsApp — Enviar Lista de Horarios",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "57b3 · Fallback — Sin Disponibilidad de Horarios",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "57d · WhatsApp — Enviar Lista de Horarios": {
+      "main": [
+        [
+          {
+            "node": "57e · Guardar Estado — Esperando Horario",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "57f · Fallback — Error Envío Lista de Horarios",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "57g · Alerta — Falla Envío Interactivo (Horarios)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "58a · Formatear — Botones de Confirmación": {
+      "main": [
+        [
+          {
+            "node": "58c · WhatsApp — Enviar Botones de Confirmación",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "58c · WhatsApp — Enviar Botones de Confirmación": {
+      "main": [
+        [
+          {
+            "node": "58e · Guardar Estado — Esperando Confirmación",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "58f · Fallback — Error Envío Confirmación",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "58g · Alerta — Falla Envío Interactivo (Confirmación)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "59a · Guard Anti Doble-Tap": {
+      "main": [
+        [
+          {
+            "node": "59b · ¿Guard OK?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "59b · ¿Guard OK?": {
+      "main": [
+        [
+          {
+            "node": "59b2 · ¿Qué Acción Confirmar?",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "59c · Fallback — Ya Procesado",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "59d · Preparar Input — SF2 (Interactivo)": {
+      "main": [
+        [
+          {
+            "node": "26 · SF2 — Crear Evento de Turno",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "63 · Gestionar Turno — Cargar Turnos Activos": {
+      "main": [
+        [
+          {
+            "node": "64 · Switch — ¿Cuántos Turnos Activos?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "64 · Switch — ¿Cuántos Turnos Activos?": {
+      "main": [
+        [
+          {
+            "node": "65 · Fallback — Sin Turnos Activos",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "66 · Preparar Auto-Selección (Turno Único)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "74 · Formatear — Lista de Turnos",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "66 · Preparar Auto-Selección (Turno Único)": {
+      "main": [
+        [
+          {
+            "node": "67 · Guardar Turno Objetivo",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "74 · Formatear — Lista de Turnos": {
+      "main": [
+        [
+          {
+            "node": "75 · WhatsApp — Enviar Lista de Turnos",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "75 · WhatsApp — Enviar Lista de Turnos": {
+      "main": [
+        [
+          {
+            "node": "76 · Guardar Estado — Esperando Turno",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "77 · Fallback — Error Envío Lista Turnos",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "78 · Alerta — Falla Envío Interactivo (Turnos)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "68 · ¿Acción a Realizar?": {
+      "main": [
+        [
+          {
+            "node": "69 · Preparar Rango — Reprogramar (Desde Identificación)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "58a · Formatear — Botones de Confirmación",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "69 · Preparar Rango — Reprogramar (Desde Identificación)": {
+      "main": [
+        [
+          {
+            "node": "55a · SF1 — Consultar Disponibilidad (Días)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "71 · Fallback — Cancelación Abortada": {
+      "main": [
+        [
+          {
+            "node": "71b · Limpiar Estado (Cancelación Abortada)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "59b2 · ¿Qué Acción Confirmar?": {
+      "main": [
+        [
+          {
+            "node": "59d-repro · Preparar Input — SF3 (Reprogramar, Interactivo)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "59d-cancelar · Preparar Input — SF3 (Cancelar, Interactivo)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "59d · Preparar Input — SF2 (Interactivo)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "59e · Fallback — Acción No Reconocida",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "59f · Alerta — Acción Pendiente Desconocida",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "59g · Limpiar Estado (Acción Desconocida)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "59d-repro · Preparar Input — SF3 (Reprogramar, Interactivo)": {
+      "main": [
+        [
+          {
+            "node": "38 · SF3 — Reprogramar Turno",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "59d-cancelar · Preparar Input — SF3 (Cancelar, Interactivo)": {
+      "main": [
+        [
+          {
+            "node": "32 · SF3 — Cancelar Turno",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "04r · ¿Falló Algún Borrado en Calendar?": {
+      "main": [
+        [
+          {
+            "node": "04s · Alerta — Falla Borrado Calendar (Reset)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        []
+      ]
+    },
+    "04a · ¿Falta Teléfono?": {
+      "main": [
+        [
+          {
+            "node": "04a2 · Alerta — Usuario sin Teléfono",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "04a3 · Alerta por Correo — Usuario sin Teléfono",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "04b · ¿Es Comando /reset Autorizado?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "01b · Config — Número y Graph": {
+      "main": [
+        [
+          {
+            "node": "01c · ¿Número del Bot Válido y Permitido?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "01c · ¿Número del Bot Válido y Permitido?": {
+      "main": [
+        [
+          {
+            "node": "01d · Alerta por Correo — phone_number_id Inválido",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "04 · Extracción — Teléfono y Mensaje",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "01e · End — Número del Bot No Permitido",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "56d · Preparar Día — Desde Franja": {
+      "main": [
+        [
+          {
+            "node": "57a · SF1 — Consultar Disponibilidad (Horarios)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "56c · Preparar Día — Horario Recién Ocupado": {
+      "main": [
+        [
+          {
+            "node": "56e · Aviso — Horario Recién Ocupado",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "57a · SF1 — Consultar Disponibilidad (Horarios)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "26b · ¿Horario Recién Ocupado? (Alta)": {
+      "main": [
+        [
+          {
+            "node": "56c · Preparar Día — Horario Recién Ocupado",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "27 · Formatear — Turno Confirmado",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "38b · ¿Horario Recién Ocupado? (Reprogramar)": {
+      "main": [
+        [
+          {
+            "node": "56c · Preparar Día — Horario Recién Ocupado",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "39 · Formatear — Turno Reprogramado",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "57b3 · Fallback — Sin Disponibilidad de Horarios": {
+      "main": [
+        [
+          {
+            "node": "54c · Preparar Rango — Ver Otros Días",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "57f · Fallback — Error Envío Lista de Horarios": {
+      "main": [
+        [
+          {
+            "node": "57h · Liberar Sesión si Quedó en Procesando",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "50 · Cargar Estado de la Conversación": {
+      "main": [
+        [
+          {
+            "node": "51 · Decidir Ruta (sin IA)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "51 · Decidir Ruta (sin IA)": {
+      "main": [
+        [
+          {
+            "node": "52 · Switch — Ruta",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "53 · Armar Mensaje del Paso": {
+      "main": [
+        [
+          {
+            "node": "80 · WhatsApp — Enviar Paso",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "80 · WhatsApp — Enviar Paso": {
+      "main": [
+        [
+          {
+            "node": "81 · ¿Hay Estado que Guardar?",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "83 · Fallback — Error al Enviar Paso",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "83b · Alerta — Falla Envío de Paso",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "81 · ¿Hay Estado que Guardar?": {
+      "main": [
+        [
+          {
+            "node": "82 · Guardar Paso",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        []
+      ]
+    },
+    "54a2 · Guardar Datos del Paciente (Nuevo)": {
+      "main": [
+        [
+          {
+            "node": "54a · Preparar Rango Inicial — Lista de Días",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "67 · Guardar Turno Objetivo": {
+      "main": [
+        [
+          {
+            "node": "68 · ¿Acción a Realizar?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "52 · Switch — Ruta": {
+      "main": [
+        [
+          {
+            "node": "53 · Armar Mensaje del Paso",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "53 · Armar Mensaje del Paso",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "84 · Alerta — Urgencia",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "85 · Alerta por Correo — Urgencia",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "54a2 · Guardar Datos del Paciente (Nuevo)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "08 · Contexto — Turnos Activos del Paciente",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "56a · Preparar Día — Desde Selección",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "54b · Preparar Rango — Ver Más Fechas",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "54c · Preparar Rango — Ver Otros Días",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "56d · Preparar Día — Desde Franja",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "58a · Formatear — Botones de Confirmación",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "56b · Preparar Día — Desde Elegir Otro",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "59a · Guard Anti Doble-Tap",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "67 · Guardar Turno Objetivo",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "71 · Fallback — Cancelación Abortada",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "59c · Fallback — Ya Procesado",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "55b · Formatear — Lista de Días",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "57b · Formatear — Lista de Horarios",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "74 · Formatear — Lista de Turnos",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "03 · End — Nada que Responder",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "29c · Limpiar Estado de Reserva": {
+      "main": [
+        [
+          {
+            "node": "28 · WhatsApp — Enviar Confirmación",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "35c · Limpiar Estado de Reserva (Cancelado)": {
+      "main": [
+        [
+          {
+            "node": "34 · WhatsApp — Enviar Cancelación",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "41c · Limpiar Estado de Reserva (Reprogramado)": {
+      "main": [
+        [
+          {
+            "node": "40 · WhatsApp — Enviar Reprogramación",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "55b3 · Fallback — Sin Disponibilidad de Días": {
+      "main": [
+        [
+          {
+            "node": "57h · Liberar Sesión si Quedó en Procesando",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "55f · Fallback — Error Envío Lista de Días": {
+      "main": [
+        [
+          {
+            "node": "57h · Liberar Sesión si Quedó en Procesando",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  }
+}

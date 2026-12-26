@@ -1,0 +1,110 @@
+{
+  "name": "ClinicBot - Error Handler",
+  "nodes": [
+    {
+      "id": "e83edf7c-aad3-4aaf-b6bd-7abc42572408",
+      "name": "Error Trigger",
+      "type": "n8n-nodes-base.errorTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "d8ff80e4-dc42-4694-8705-fb0a8f82b09c",
+      "name": "Preparar Alerta (sin datos personales)",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        240,
+        0
+      ],
+      "parameters": {
+        "language": "javaScript",
+        "jsCode": "const e = $json;\nconst raw = e.execution?.error?.message ?? e.trigger?.error?.message ?? 'sin mensaje';\nconst limpio = String(raw)\n  .replace(/[\\w.+-]+@[\\w-]+\\.[\\w.]+/g, '[email]')\n  .replace(/\\b[A-Z]{2}\\.[A-Za-z0-9]{4,}\\b/g, '[id]')\n  .replace(/\\+?\\d[\\d\\s().-]{6,}\\d/g, '[num]')\n  .replace(/\\s+/g, ' ').trim();\nreturn [{ json: {\n  workflow: e.workflow?.name ?? 'desconocido',\n  nodo: e.execution?.lastNodeExecuted ?? (e.trigger ? 'trigger' : 'desconocido'),\n  ejecucion_id: e.execution?.id ?? 'n/d',\n  error: limpio.length > 200 ? limpio.slice(0, 200) + '…' : limpio,\n} }];"
+      }
+    },
+    {
+      "id": "f7caa08d-79a9-4b62-829b-50c7700a794b",
+      "name": "Alerta Staff — WhatsApp",
+      "type": "n8n-nodes-base.whatsApp",
+      "typeVersion": 1.1,
+      "position": [
+        500,
+        -120
+      ],
+      "onError": "continueRegularOutput",
+      "parameters": {
+        "operation": "send",
+        "phoneNumberId": "=000000000000000",
+        "recipientPhoneNumber": "=+54 11 0000 0000",
+        "textBody": "=⚠️ ClinicBot — Error en {{ $json.workflow }}\nNodo: {{ $json.nodo }}\nError: {{ $json.error }}\nEjecución: {{ $json.ejecucion_id }}",
+        "additionalFields": {}
+      },
+      "credentials": {
+        "whatsAppApi": {
+          "name": "WhatsApp account"
+        }
+      }
+    },
+    {
+      "id": "77adb2e0-be55-4a85-9c32-28e3b68571a5",
+      "name": "Alerta Staff — Correo",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.2,
+      "position": [
+        500,
+        120
+      ],
+      "onError": "continueRegularOutput",
+      "parameters": {
+        "sendTo": "alertas@example.com",
+        "subject": "=⚠️ ClinicBot — Error en {{ $json.workflow }}",
+        "emailType": "text",
+        "message": "=⚠️ ClinicBot — Error en {{ $json.workflow }}\nNodo: {{ $json.nodo }}\nError: {{ $json.error }}\nEjecución: {{ $json.ejecucion_id }}",
+        "options": {
+          "appendAttribution": false
+        }
+      },
+      "credentials": {
+        "gmailOAuth2": {
+          "name": "Gmail account"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Error Trigger": {
+      "main": [
+        [
+          {
+            "node": "Preparar Alerta (sin datos personales)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Preparar Alerta (sin datos personales)": {
+      "main": [
+        [
+          {
+            "node": "Alerta Staff — WhatsApp",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Alerta Staff — Correo",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  }
+}

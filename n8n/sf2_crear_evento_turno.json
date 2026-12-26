@@ -1,0 +1,603 @@
+{
+  "name": "ClinicBot - SF2 Crear Evento de Turno",
+  "nodes": [
+    {
+      "id": "n1",
+      "name": "Trigger: Crear Evento",
+      "notes": "Input esperado: { profesional_id, paciente_nombre, paciente_whatsapp, motivo, obra_social, es_urgencia, fecha_hora_inicio, fecha_hora_fin }",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        -440,
+        300
+      ],
+      "parameters": {
+        "inputSource": "passthrough"
+      }
+    },
+    {
+      "id": "n2",
+      "name": "Buscar Profesional",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        -180,
+        300
+      ],
+      "parameters": {
+        "resource": "database",
+        "operation": "executeQuery",
+        "query": "SELECT id, google_calendar_id FROM profesionales WHERE id = $1 AND activo = true",
+        "options": {
+          "queryReplacement": "={{ $json.profesional_id }}"
+        }
+      },
+      "credentials": {
+        "postgres": {
+          "name": "Postgres account"
+        }
+      }
+    },
+    {
+      "id": "n3",
+      "name": "¿Calendar Configurado?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        80,
+        300
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "cond1",
+              "leftValue": "={{ $json.google_calendar_id }}",
+              "rightValue": "PENDIENTE_GOOGLE_CALENDAR_ID",
+              "operator": {
+                "type": "string",
+                "operation": "notEquals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "n4",
+      "name": "Error: Calendar No Configurado",
+      "notes": "Configurar el nodo Execute Workflow que llama a este subflujo con 'On Error: Continue Using Error Output' para que el flujo padre pueda capturar este error como fallback (Fase 4).",
+      "type": "n8n-nodes-base.stopAndError",
+      "typeVersion": 1,
+      "position": [
+        360,
+        460
+      ],
+      "parameters": {
+        "errorType": "errorMessage",
+        "errorMessage": "=El profesional {{ $json.id }} todavía no tiene un google_calendar_id real configurado (valor centinela PENDIENTE_GOOGLE_CALENDAR_ID)."
+      }
+    },
+    {
+      "id": "n5",
+      "name": "Crear Evento",
+      "type": "n8n-nodes-base.googleCalendar",
+      "typeVersion": 1.3,
+      "position": [
+        1020,
+        180
+      ],
+      "parameters": {
+        "resource": "event",
+        "operation": "create",
+        "calendar": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $('Buscar Profesional').first().json.google_calendar_id }}"
+        },
+        "start": "={{ $('Trigger: Crear Evento').first().json.fecha_hora_inicio }}",
+        "end": "={{ $('Trigger: Crear Evento').first().json.fecha_hora_fin }}",
+        "useDefaultReminders": true,
+        "additionalFields": {
+          "summary": "=Turno - {{ $('Trigger: Crear Evento').first().json.paciente_nombre }}",
+          "description": "=Motivo: {{ $('Trigger: Crear Evento').first().json.motivo }}\nObra social: {{ $('Trigger: Crear Evento').first().json.obra_social }}\nUrgencia: {{ $('Trigger: Crear Evento').first().json.es_urgencia ? 'Sí' : 'No' }}\nWhatsApp: {{ $('Trigger: Crear Evento').first().json.paciente_whatsapp }}"
+        }
+      },
+      "credentials": {
+        "googleCalendarOAuth2Api": {
+          "name": "Google Calendar account"
+        }
+      }
+    },
+    {
+      "id": "n6",
+      "name": "Registrar Turno",
+      "notes": "El google_event_id ($9) se toma por nombre con $('Crear Evento').first().json.id (el id del evento que devuelve Google Calendar), no con $json: así no depende de qué nodo quede antes. Si este INSERT falla, la salida de error compensa borrando ese evento (Capturar Error Registro -> Compensar — Borrar Evento). Los parámetros van como arreglo: con valores separados por comas, n8n partía un motivo como «dolor, mareos» en dos parámetros y el INSERT fallaba.",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "onError": "continueErrorOutput",
+      "position": [
+        1280,
+        180
+      ],
+      "parameters": {
+        "resource": "database",
+        "operation": "executeQuery",
+        "query": "INSERT INTO turnos (profesional_id, paciente_nombre, paciente_whatsapp, motivo, obra_social, es_urgencia, fecha_hora_inicio, fecha_hora_fin, estado, google_event_id)\nVALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'confirmado', $9)\nRETURNING id, fecha_hora_inicio, fecha_hora_fin",
+        "options": {
+          "queryReplacement": "={{ [\n  $('Trigger: Crear Evento').first().json.profesional_id,\n  $('Trigger: Crear Evento').first().json.paciente_nombre,\n  $('Trigger: Crear Evento').first().json.paciente_whatsapp,\n  $('Trigger: Crear Evento').first().json.motivo,\n  $('Trigger: Crear Evento').first().json.obra_social,\n  $('Trigger: Crear Evento').first().json.es_urgencia,\n  $('Trigger: Crear Evento').first().json.fecha_hora_inicio,\n  $('Trigger: Crear Evento').first().json.fecha_hora_fin,\n  $('Crear Evento').first().json.id\n] }}"
+        }
+      },
+      "credentials": {
+        "postgres": {
+          "name": "Postgres account"
+        }
+      }
+    },
+    {
+      "id": "n7",
+      "name": "Preparar Confirmación",
+      "notes": "Salida para que el flujo principal confirme al paciente.",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        1520,
+        180
+      ],
+      "parameters": {
+        "mode": "manual",
+        "assignments": {
+          "assignments": [
+            {
+              "id": "a1",
+              "name": "turno_id",
+              "value": "={{ $json.id }}",
+              "type": "number"
+            },
+            {
+              "id": "a2",
+              "name": "fecha_hora_inicio",
+              "value": "={{ $json.fecha_hora_inicio }}",
+              "type": "string"
+            },
+            {
+              "id": "a3",
+              "name": "fecha_hora_fin",
+              "value": "={{ $json.fecha_hora_fin }}",
+              "type": "string"
+            },
+            {
+              "id": "z3",
+              "name": "resultado",
+              "type": "string",
+              "value": "ok"
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "554025e9-79af-47e3-8bce-4c5848931430",
+      "name": "Capturar Error Registro",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        1520,
+        400
+      ],
+      "parameters": {
+        "mode": "manual",
+        "options": {},
+        "assignments": {
+          "assignments": [
+            {
+              "id": "e1",
+              "name": "error_registro",
+              "type": "string",
+              "value": "={{ (typeof $json.error === 'string' ? $json.error : ($json.error?.message ?? JSON.stringify($json.error ?? 'sin detalle'))).slice(0, 300) }}"
+            },
+            {
+              "id": "e2",
+              "name": "event_id",
+              "type": "string",
+              "value": "={{ $('Crear Evento').first().json.id }}"
+            },
+            {
+              "id": "e3",
+              "name": "calendar_id",
+              "type": "string",
+              "value": "={{ $('Buscar Profesional').first().json.google_calendar_id }}"
+            },
+            {
+              "id": "z3",
+              "name": "es_choque",
+              "type": "boolean",
+              "value": "={{ JSON.stringify($json).includes('turnos_sin_solape') }}"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "8e3cfede-d46d-4ab0-b351-05138d943db1",
+      "name": "Compensar — Borrar Evento",
+      "type": "n8n-nodes-base.googleCalendar",
+      "typeVersion": 1.3,
+      "onError": "continueErrorOutput",
+      "position": [
+        1760,
+        400
+      ],
+      "parameters": {
+        "resource": "event",
+        "operation": "delete",
+        "calendar": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $json.calendar_id }}"
+        },
+        "eventId": "={{ $json.event_id }}"
+      },
+      "credentials": {
+        "googleCalendarOAuth2Api": {
+          "name": "Google Calendar account"
+        }
+      }
+    },
+    {
+      "id": "13a5ba91-02bd-4d9a-8ac5-54a79607c9e5",
+      "name": "Error: Turno No Registrado (Evento Compensado)",
+      "type": "n8n-nodes-base.stopAndError",
+      "typeVersion": 1,
+      "position": [
+        2240,
+        320
+      ],
+      "parameters": {
+        "errorType": "errorMessage",
+        "errorMessage": "No se pudo registrar el turno en la base; el evento de Calendar recién creado se borró (compensado). El detalle está en la ejecución de SF2."
+      }
+    },
+    {
+      "id": "5466044d-7b48-4857-ab4f-2727dbfc76dc",
+      "name": "Error: Turno No Registrado — Evento Huérfano",
+      "type": "n8n-nodes-base.stopAndError",
+      "typeVersion": 1,
+      "position": [
+        2000,
+        480
+      ],
+      "parameters": {
+        "errorType": "errorMessage",
+        "errorMessage": "INCONSISTENCIA: falló el registro del turno y también el borrado compensatorio del evento de Calendar; el evento quedó en el calendario y hay que borrarlo a mano. El ID del evento y el detalle están en la ejecución de SF2 (nodo Capturar Error Registro)."
+      }
+    },
+    {
+      "id": "7cb99cda-83a1-42cd-a912-1795d6d1fb59",
+      "name": "Revalidar Horario en Calendar",
+      "notes": "Cubre los eventos cargados a mano después de mostrar la lista. Dos confirmaciones simultáneas del bot las resuelve la restricción turnos_sin_solape.",
+      "type": "n8n-nodes-base.googleCalendar",
+      "typeVersion": 1.3,
+      "alwaysOutputData": true,
+      "position": [
+        360,
+        180
+      ],
+      "parameters": {
+        "resource": "calendar",
+        "operation": "availability",
+        "calendar": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $('Buscar Profesional').first().json.google_calendar_id }}"
+        },
+        "timeMin": "={{ $('Trigger: Crear Evento').first().json.fecha_hora_inicio }}",
+        "timeMax": "={{ $('Trigger: Crear Evento').first().json.fecha_hora_fin }}",
+        "options": {
+          "outputFormat": "bookedSlots"
+        }
+      },
+      "credentials": {
+        "googleCalendarOAuth2Api": {
+          "name": "Google Calendar account"
+        }
+      }
+    },
+    {
+      "id": "8d83e709-a7c9-479e-9e71-1a5fded9de53",
+      "name": "Evaluar Disponibilidad",
+      "notes": "",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        580,
+        180
+      ],
+      "parameters": {
+        "language": "javaScript",
+        "jsCode": "const t = $('Trigger: Crear Evento').first().json;\nconst inicio = DateTime.fromISO(t.fecha_hora_inicio);\nconst fin = DateTime.fromISO(t.fecha_hora_fin);\nif (!inicio.isValid || !fin.isValid || fin <= inicio) throw new Error('SF2: horario de entrada inválido');\n// alwaysOutputData entrega un item vacío cuando no hay eventos: se descarta.\nconst ocupado = items.some(i => i.json && i.json.start && i.json.end &&\n  DateTime.fromISO(i.json.start) < fin && DateTime.fromISO(i.json.end) > inicio);\nreturn [{ json: { libre: !ocupado } }];\n"
+      }
+    },
+    {
+      "id": "88b0e08a-cdb5-456e-b99a-9a7ab8160b38",
+      "name": "¿Horario Libre?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        800,
+        180
+      ],
+      "parameters": {
+        "options": {},
+        "conditions": {
+          "combinator": "and",
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "c1",
+              "leftValue": "={{ $json.libre }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "acfb5af7-7f52-43f7-aa4b-feab52bf82f8",
+      "name": "¿Fue Choque de Horario?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1980,
+        320
+      ],
+      "parameters": {
+        "options": {},
+        "conditions": {
+          "combinator": "and",
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "c1",
+              "leftValue": "={{ $('Capturar Error Registro').first().json.es_choque }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "5aedce01-9a65-4226-8e25-e345b56ee919",
+      "name": "Responder: Horario Ocupado",
+      "notes": "Resultado esperable, no un error: el flujo principal vuelve a ofrecer horarios. En este caso no queda turno ni evento.",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        2240,
+        180
+      ],
+      "parameters": {
+        "mode": "manual",
+        "options": {},
+        "assignments": {
+          "assignments": [
+            {
+              "id": "r0",
+              "name": "resultado",
+              "type": "string",
+              "value": "horario_ocupado"
+            },
+            {
+              "id": "r1",
+              "name": "profesional_id",
+              "type": "number",
+              "value": "={{ $('Trigger: Crear Evento').first().json.profesional_id }}"
+            },
+            {
+              "id": "r2",
+              "name": "fecha_hora_inicio",
+              "type": "string",
+              "value": "={{ $('Trigger: Crear Evento').first().json.fecha_hora_inicio }}"
+            },
+            {
+              "id": "r3",
+              "name": "es_urgencia",
+              "type": "boolean",
+              "value": "={{ $('Trigger: Crear Evento').first().json.es_urgencia === true }}"
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Trigger: Crear Evento": {
+      "main": [
+        [
+          {
+            "node": "Buscar Profesional",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Buscar Profesional": {
+      "main": [
+        [
+          {
+            "node": "¿Calendar Configurado?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "¿Calendar Configurado?": {
+      "main": [
+        [
+          {
+            "node": "Revalidar Horario en Calendar",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Error: Calendar No Configurado",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Crear Evento": {
+      "main": [
+        [
+          {
+            "node": "Registrar Turno",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Registrar Turno": {
+      "main": [
+        [
+          {
+            "node": "Preparar Confirmación",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Capturar Error Registro",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Capturar Error Registro": {
+      "main": [
+        [
+          {
+            "node": "Compensar — Borrar Evento",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Compensar — Borrar Evento": {
+      "main": [
+        [
+          {
+            "node": "¿Fue Choque de Horario?",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Error: Turno No Registrado — Evento Huérfano",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Revalidar Horario en Calendar": {
+      "main": [
+        [
+          {
+            "node": "Evaluar Disponibilidad",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Evaluar Disponibilidad": {
+      "main": [
+        [
+          {
+            "node": "¿Horario Libre?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "¿Horario Libre?": {
+      "main": [
+        [
+          {
+            "node": "Crear Evento",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Responder: Horario Ocupado",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "¿Fue Choque de Horario?": {
+      "main": [
+        [
+          {
+            "node": "Responder: Horario Ocupado",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Error: Turno No Registrado (Evento Compensado)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  }
+}

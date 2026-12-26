@@ -1,0 +1,12 @@
+{
+  "name": "clinicbot",
+  "private": true,
+  "description": "Pruebas automáticas de los flujos de n8n de ClinicBot",
+  "scripts": {
+    "test": "node pruebas/conversaciones.js && node pruebas/base.js"
+  },
+  "devDependencies": {
+    "@electric-sql/pglite": "^0.3.0",
+    "luxon": "^3.7.2"
+  }
+}
